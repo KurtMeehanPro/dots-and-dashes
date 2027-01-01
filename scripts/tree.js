@@ -250,10 +250,20 @@ function mount(container,{onSelect,pressKey:key}={}){
   }
   const shell=container.closest('main')||container;
   let fold=null,wide=null;
-  function frame(w,h,cap,x,y,box){
-    shell.style.setProperty('--tree-cap',cap+'px');
-    const px=Math.max(1,port.clientWidth);
-    const fit=view.getComputedStyle?.(port).getPropertyValue('--tree-fit').trim();
+  let desktop=null;
+  function frame(w,h,cap,x,y,box,moving=false){
+    // Half the width change lands on each side. Align both margins to
+    // WebKit's 1/64 CSS pixel grid without snapping to entire pixels.
+    shell.style.setProperty('--tree-cap',Math.round(cap*32)/32+'px');
+    // At rest, retain the browser's exact approved sizing. During the morph,
+    // do not read a freshly resized, integer-rounded clientWidth every frame.
+    const cached=moving&&desktop;
+    const px=cached?cap-desktop.inset:Math.max(1,port.clientWidth);
+    const fit=!cached&&view.getComputedStyle?.(port).getPropertyValue('--tree-fit').trim();
+    if(!moving){
+      const available=doc.body.clientWidth||view.innerWidth;
+      desktop=!fit&&available&&px>1?{available,inset:Math.min(available,cap)-px}:null;
+    }
     let scale=px/w,top=0;
     fold=wide=null;
     if(fit==='portrait'){
@@ -341,9 +351,28 @@ function mount(container,{onSelect,pressKey:key}={}){
     t=Math.max(0,Math.min(1,t));
     return t*t*(3-2*t);
   }
-  let glow=0;
+  function limit(i){
+    return Math.min(desktop?.available||view.innerWidth,caps[i]);
+  }
+  // Use one easing curve in screen pixels. Weight logical coordinates by
+  // each endpoint's scale so both width and height follow that same curve,
+  // including when redirecting from a partially morphed pose.
+  function motion(from,startCap,i,progress){
+    const endCap=limit(i),cap=startCap+(endCap-startCap)*progress;
+    if(clearance){
+      // The host clears the displayed signal immediately after filter().
+      // Release that space along the same curve instead of jumping a row.
+      remaining=clearance*(source||!mode?1-progress:progress);
+      stage.style.marginBottom=remaining+'px';
+    }
+    if(!desktop) return {cap,t:progress};
+    const start=(startCap-desktop.inset)/from.width;
+    const end=(endCap-desktop.inset)/layouts[i].width;
+    return {cap,t:progress*end/((1-progress)*start+progress*end)};
+  }
+  let glow=0,clearance=0,remaining=0;
   function tween(i,ms,elapsed=0){
-    const t=smooth((ms-cue)/(end-cue));
+    const {cap,t}=motion(layouts[0],limit(0),i,smooth((ms-cue)/(end-cue)));
     // Geometry reverses. Emphasis belongs only to the incoming category.
     // A reversal during its cue can fade the existing light, never raise it.
     const pulse=smooth(ms/100)*(1-smooth((ms-175)/335));
@@ -358,7 +387,7 @@ function mount(container,{onSelect,pressKey:key}={}){
       p.ax=q?mix(p.x,q.x):p.x;
       p.ay=q?mix(p.y,q.y):p.y;
       if(!c){
-        movingFrame(layouts[0],layout,Math.min(view.innerWidth,caps[0]),i,mix,t===0);
+        movingFrame(layouts[0],layout,cap,mix,t===0);
         continue;
       }
       const parent=all.get(c.slice(0,-1)),hit=q&&q.labels.length;
@@ -378,18 +407,17 @@ function mount(container,{onSelect,pressKey:key}={}){
     p.size=size;
     place(p,p.ax,p.ay,parent.ax,parent.ay,f,bend,size);
   }
-  function movingFrame(from,to,startCap,i,mix,overview){
+  function movingFrame(from,to,cap,mix,overview){
     const origin=all.get('');
     const width=mix(from.width,to.width),height=mix(from.height,to.height);
-    const cap=mix(startCap,Math.min(view.innerWidth,caps[i]));
     const bounds=blend(from.bounds,to.bounds,mix);
     viewport={width,height,cap,overview,bounds};
-    frame(width,height,cap,origin.ax,origin.ay,bounds);
+    frame(width,height,cap,origin.ax,origin.ay,bounds,true);
   }
   // Redirect from the last rendered pose, even when the click arrives before
   // the preceding request gets another animation frame.
   function capture(){
-    if(!request) return {...layouts[mode],cap:Math.min(view.innerWidth,caps[mode])};
+    if(!request) return {...layouts[mode],cap:limit(mode)};
     const points=new Map();
     for(const [c,p] of all){
       if(!c){points.set(c,{x:p.ax,y:p.ay});continue;}
@@ -410,7 +438,8 @@ function mount(container,{onSelect,pressKey:key}={}){
     const start=from.overview?cue/end:0,stop=target?1:1-cue/end;
     const v=Math.max(0,Math.min(1,(u-start)/(stop-start)));
     // Quintic easing keeps speed and acceleration at zero at both ends.
-    const to=layouts[target],t=v*v*v*(10+v*(-15+6*v)),mid=4*t*(1-t);
+    const {cap,t}=motion(from,from.cap,target,v*v*v*(10+v*(-15+6*v)));
+    const to=layouts[target],mid=4*t*(1-t);
     const mix=(a,b)=>a+(b-a)*t;
     const outgoing=from.overview?1-smooth(u/start):1-smooth((u-.09)/.28);
     const incoming=target?smooth((u-.63)/.28):smooth((u-stop)/(1-stop));
@@ -434,7 +463,7 @@ function mount(container,{onSelect,pressKey:key}={}){
         p.ay=parent.ay+(node.y-base.y)*scale;
       }
       if(!c){
-        movingFrame(from,to,from.cap,target,mix,!!((from.overview&&v===0)||(!target&&v===1)));
+        movingFrame(from,to,cap,mix,!!((from.overview&&v===0)||(!target&&v===1)));
         continue;
       }
       const f=a&&b?mix(a.f,b.f):(a||b).f;
@@ -462,6 +491,10 @@ function mount(container,{onSelect,pressKey:key}={}){
     if(request) view.cancelAnimationFrame(request);
     request=0;
     source=null;
+    if(clearance){
+      stage.style.marginBottom='';
+      remaining=clearance=0;
+    }
     glow=0;
     svg.removeAttribute('inert');
     for(const p of all.values()){
@@ -495,7 +528,9 @@ function mount(container,{onSelect,pressKey:key}={}){
     current='';
     if(reduced.matches){settle();return true;}
     // Reverse an All route in place. A different pair starts from this frame.
-    const redirect=request ? source||(i&&i!==branch) : mode&&i;
+    const signal=port.nextElementSibling;
+    clearance=request?remaining:desktop&&signal?.id==='keys'?signal.getBoundingClientRect().height:0;
+    const redirect=request ? source||clearance||(i&&i!==branch) : mode&&i;
     if(redirect){
       source=capture();
       phase=0;
@@ -546,6 +581,11 @@ function mount(container,{onSelect,pressKey:key}={}){
       moving:!!request,entries:layouts[mode].points.get(current).labels.slice()};
   }
   const motionChanged=()=>{if(reduced.matches&&request) settle();};
+  const resized=()=>{
+    desktop=null;
+    if(!request&&!disposed&&port.clientWidth) size();
+  };
+  view.addEventListener('resize',resized);
   const observer=new view.ResizeObserver(()=>{
     if(disposed||request||!port.clientWidth) return;
     size();
@@ -555,6 +595,7 @@ function mount(container,{onSelect,pressKey:key}={}){
     disposed=true;
     if(request) view.cancelAnimationFrame(request);
     observer.disconnect();
+    view.removeEventListener('resize',resized);
     reduced.removeEventListener('change',motionChanged);
     key.removeEventListener('keydown',fromKey);
     key.style.removeProperty('left');

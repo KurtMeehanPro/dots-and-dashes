@@ -438,6 +438,57 @@ function installSvg(w, ids) {
   w.ResizeObserver = class { observe() {} };
 }
 
+test('desktop morphs interpolate compact endpoints without chasing rounded layout widths', () => {
+  let frame, cap = 1600, reads = 0, signal = 0;
+  const p = page('', 'file:', '', true, w => {
+    const port = w.document.getElementById('tree');
+    w.document.body.clientWidth = w.innerWidth = 1600;
+    port.nextElementSibling = {id: 'keys', getBoundingClientRect: () => ({height: signal})};
+    port.closest('main').style.setProperty = (name, value) => {
+      if (name === '--tree-cap') cap = Math.min(w.innerWidth, parseFloat(value));
+    };
+    Object.defineProperty(port, 'clientWidth', {get() { reads++; return Math.round(cap - 66); }});
+    w.matchMedia = () => ({matches: false, addEventListener() {}});
+    w.requestAnimationFrame = fn => { frame = fn; return 1; };
+    w.cancelAnimationFrame = () => { frame = null; };
+  });
+  const {tree} = p.ids;
+  const sizes = {
+    all: [1534, 1534 * 640 / 1440], letters: [1304, 1304 * 429 / 1073.68],
+    figures: [984, 984 * 445 / 960], signs: [1470, 1470 * 650 / 1456]
+  };
+  const size = () => [parseFloat(tree.stage.style.width), parseFloat(tree.stage.style.height)];
+  const near = (a,b) => assert.ok(Math.abs(a-b) < 1e-6, a + ' vs ' + b);
+  const advance = dt => { p.tick(dt); frame(p.w.performance.now()); };
+  for (const id of 'letters figures signs letters all figures letters signs figures all signs all'.split(' ')) {
+    const start = size(), end = sizes[id], initialReads = reads;
+    p.click(id);
+    let prev = start;
+    for (let j = 0; j < 29; j++) {
+      advance(50);
+      const xy = size();
+      for (let k = 0; k < 2; k++) assert.ok((xy[k] - prev[k]) * (end[k] - start[k]) >= -1e-6);
+      near((xy[0]-start[0])/(end[0]-start[0]), (xy[1]-start[1])/(end[1]-start[1]));
+      if (j < 28) assert.equal(reads, initialReads);
+      prev = xy;
+    }
+    near(prev[0], end[0]); near(prev[1], end[1]);
+  }
+  signal = 48;
+  p.click('figures');
+  near(parseFloat(tree.stage.style.marginBottom), 48);
+  signal = 0;
+  advance(800);
+  const mid = size(), gap = parseFloat(tree.stage.style.marginBottom);
+  assert.ok(gap > 0 && gap < 48);
+  p.click('signs');
+  near(size()[0], mid[0]); near(size()[1], mid[1]);
+  near(parseFloat(tree.stage.style.marginBottom), gap);
+  advance(1500);
+  assert.equal(tree.stage.style.marginBottom, '');
+  near(size()[0], sizes.signs[0]); near(size()[1], sizes.signs[1]);
+});
+
 test('phone layouts fit both axes through all twelve routes and a mid-morph rotation', () => {
   let frame, resize, fit;
   function phone(w, portrait) {

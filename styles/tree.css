@@ -1,3 +1,5 @@
+/* The panel's animated width belongs only to main, not its descendants. */
+@property --tree-cap { syntax: "<length>"; inherits: false; initial-value: 1760px }
 /* The host supplies the header, category buttons, editor and native key. */
 body[data-view=simple] main:has(.tree-stage) {
   width: 100%;
@@ -5,6 +7,8 @@ body[data-view=simple] main:has(.tree-stage) {
   margin-inline: auto;
   gap: 10px;
 }
+/* Fractional drawing edges must never summon a scrollbar mid-morph. */
+#tree:has(.tree-stage svg[inert]) { overflow: clip }
 #studio:has(.tree-stage) {
   border-color: #cdd5d0;
 }

@@ -67,6 +67,7 @@ body[data-view=simple] { --transport-columns: 7 }
 #link { width: 100%; margin-top: .75rem }
 #link[hidden] + #privacy { display: none }
 body[data-view=bunker] { background: #121918; color: #fff6dd; max-width: 1400px }
+[data-view=bunker] #transport + p { display: none }
 [data-view=bunker] #transport { color: #142f40; padding: 1rem; background: #f6f5ee; border-radius: 12px }
 #bunker { overflow: hidden; background: #0e1212; border: 1px solid #46514b; border-radius: 12px }
 #scene { width: 100%; position: relative; aspect-ratio: 20 / 9; display: grid; place-items: center; max-height: 65vh; min-height: 15rem; background: radial-gradient(ellipse at 62% 24%, #5e5138, #151c1b 75%) }
