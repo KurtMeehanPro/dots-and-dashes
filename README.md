@@ -4,7 +4,8 @@ An interactive browser-based explorer of International Morse code.
 
 ## Using the demo
 
-- Select a character in the decision tree, use the **Press** key (or Space outside the text field) to tap short and long signals, or type a message directly.
+- Select letters in the tree and choose **Spacebar** between words. The Morse notation shows a **/** when you add the next letter.
+- You can also type directly or tap short and long signals with **Press** or the physical Space key when the page body or **Press** has focus.
 - Filter the tree by letters, figures, or punctuation and signs.
 - Copy the notation, play back the message at a chosen speed, or share a ready-to-play link.
 - **Send it, Sparks!** transfers the prepared message to the cinematic playback view.
