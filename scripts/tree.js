@@ -110,6 +110,22 @@ function anchors({points},compact){
     else p.f=(h+(v+(h?0:start)-end)/2)/(h+v);
   }
 }
+// In portrait the two first-mark branches can each use the full width.
+// Keep the bounds with the pose so redirects interpolate the same projection.
+function bounds({points}){
+  const span=side=>{
+    const xs=[...points.values()].filter(p=>p.code.startsWith(side)).map(p=>p.x);
+    const lo=Math.min(...xs),hi=Math.max(...xs);
+    return {center:(lo+hi)/2,width:hi-lo};
+  };
+  const dot=span('.'),dash=span('-');
+  return {dot:dot.center,dash:dash.center,width:Math.max(dot.width,dash.width)+72,
+    rise:points.get('').y-Math.min(...[...points.values()].map(p=>p.y))};
+}
+function blend(a,b,mix){
+  return {dot:mix(a.dot,b.dot),dash:mix(a.dash,b.dash),
+    width:mix(a.width,b.width),rise:mix(a.rise,b.rise)};
+}
 const instances=new WeakMap();
 let serial=0;
 function mount(container,{onSelect,pressKey:key}={}){
@@ -129,7 +145,7 @@ function mount(container,{onSelect,pressKey:key}={}){
   stage.prepend(key);
   port.append(stage);
   const layouts=filters.map((_,i)=>build(globalThis.Morse.root,i)),all=layouts[0].points;
-  layouts.forEach((layout,i)=>anchors(layout,i!==0));
+  layouts.forEach((layout,i)=>{anchors(layout,i!==0);layout.bounds=bounds(layout);});
   const svg=stage.querySelector('svg'),lines=svg.querySelector('.lines'),nodes=svg.querySelector('.nodes');
   const ink='#153547',teal='#006e64',red='#bc3f2b',gold='#ffc756',blue='#254ad2';
   const caps=[1760,1370,1050,1536];
@@ -196,50 +212,101 @@ function mount(container,{onSelect,pressKey:key}={}){
   }
   // An elbow is part of an existing segment and never creates a signal.
   function place(p,x,y,u,v,f,bend=0,scale=1){
+    if(fold){
+      const upper=p.code[0]==='.',dir=upper?-1:1;
+      const dx=fold.x-(upper?fold.dot:fold.dash);
+      x+=dx;
+      y=fold.y+dir*(fold.gap+(fold.root-y)*fold.unit);
+      if(p.code.length===1){
+        u=fold.x;v=fold.y;
+      }else{
+        u+=dx;
+        v=fold.y+dir*(fold.gap+(fold.root-v)*fold.unit);
+      }
+    }
+    if(wide){
+      x*=wide.sx;
+      u*=wide.sx;
+      y=wide.root+(y-wide.root)*wide.sy;
+      v=wide.root+(v-wide.root)*wide.sy;
+    }
     p.g.setAttribute('transform','matrix('+scale+' 0 0 '+scale+' '+x+' '+y+')');
     const a=u+(x-u)*bend;
     attrs(p.line,{d:'M'+u+' '+v+(bend?' H'+a:'')+' L'+x+' '+y});
     const run=Math.abs(a-u),tail=Math.hypot(x-a,y-v);
-    const at=(run+tail)*f,head=at<run;
+    let at=(run+tail)*f;
+    if(fold&&p.code.length===1){
+      // Interpolate the signal along the elbow from the key's lower/upper
+      // edge to its side. Keep it clear even while Press stays finger-sized.
+      const across=(run+fold.halfKey)/2;
+      const along=run+tail*(.5+(fold.halfHeight-21)/(2*Math.abs(v-y)));
+      at=along+(across-along)*smooth((run-fold.halfKey-14)/50);
+    }
+    const head=at<run;
     const z=head?at/run:(at-run)/(tail||1);
     const cx=head?u+(a-u)*z:a+(x-a)*z,cy=head?v:v+(y-v)*z;
     attrs(p.pad,{cx,cy});
     attrs(p.mark,p.code.endsWith('.')?{cx,cy}:{x:cx-8,y:cy-2.4});
   }
   const shell=container.closest('main')||container;
-  function frame(w,h,cap,x,y){
+  let fold=null,wide=null;
+  function frame(w,h,cap,x,y,box){
     shell.style.setProperty('--tree-cap',cap+'px');
-    svg.setAttribute('viewBox','0 0 '+w+' '+h);
-    const px=Math.max(w*.84,port.clientWidth),scale=px/w;
-    stage.style.width=px+'px';
+    const px=Math.max(1,port.clientWidth);
+    const fit=view.getComputedStyle?.(port).getPropertyValue('--tree-fit').trim();
+    let scale=px/w,top=0;
+    fold=wide=null;
+    if(fit==='portrait'){
+      // Leave room for a 44px key and keep badges out of adjacent rows.
+      const height=Math.max(1,port.clientHeight);
+      w=box.width;
+      scale=Math.min(px/w,Math.max(1,height/2-20)/(.85*box.rise+36));
+      h=height/scale;
+      const gap=20/scale;
+      fold={...box,x:w/2,y:h/2,root:y,gap,unit:(h/2-gap-36)/box.rise,
+        halfKey:Math.max(50,38/scale),halfHeight:Math.max(21.5,22/scale)};
+      x=fold.x;y=fold.y;
+    }else if(fit==='landscape'){
+      // Use the full width on short screens. Only compress row spacing,
+      // never the badge shapes, and keep the bottom of Press in the stage.
+      const available=Math.max(1,port.clientHeight-29);
+      scale=Math.min(scale,available/(.85*box.rise+36));
+      const above=Math.min(box.rise+36,available/scale);
+      wide={sx:px/(scale*w),sy:(above-36)/box.rise,root:y};
+      w=px/scale;
+      x*=wide.sx;
+      top=y-above;
+      y=above;
+      h=above+29/scale;
+    }
+    svg.setAttribute('viewBox','0 '+top+' '+w+' '+h);
+    stage.style.width=(fold?w*scale:px)+'px';
     stage.style.height=h*scale+'px';
     key.style.left=100*x/w+'%';
     key.style.top=100*y/h+'%';
     stage.style.setProperty('--unit',scale+'px');
   }
   function size(){
-    const {points,width,height}=layouts[mode],origin=points.get('');
-    frame(width,height,caps[mode],origin.x,origin.y);
-  }
-  function center(c){
-    const {points,width,height}=layouts[mode],q=points.get(c);
-    port.scrollLeft=q.x*port.scrollWidth/width-port.clientWidth/2;
-    port.scrollTop=q.y*port.scrollHeight/height-port.clientHeight/2;
+    const {points,width,height,bounds}=layouts[mode],origin=points.get('');
+    frame(width,height,caps[mode],origin.x,origin.y,bounds);
+    for(const [c,q] of points){
+      if(!c) continue;
+      const parent=points.get(c.slice(0,-1));
+      place(all.get(c),q.x,q.y,parent.x,parent.y,q.f,q.bend);
+    }
   }
   function finish(i){
     mode=i;
     const {points}=layouts[i];
     for(const [c,p] of all){
       if(!c) continue;
-      const q=points.get(c),parent=points.get(c.slice(0,-1));
+      const q=points.get(c);
       p.g.style.display=p.edge.style.display=q?'':'none';
       if(!q) continue;
-      place(p,q.x,q.y,parent.x,parent.y,q.f,q.bend);
       paint(p,q.labels);
     }
     size();
     highlight(points.has(current)?current:'');
-    center(follow?current:'');
   }
   // The host owns confirmation and playback. Block user navigation only;
   // trace() must still be able to draw each mark and the native key stays separate.
@@ -290,7 +357,10 @@ function mount(container,{onSelect,pressKey:key}={}){
       const q=layout.points.get(c);
       p.ax=q?mix(p.x,q.x):p.x;
       p.ay=q?mix(p.y,q.y):p.y;
-      if(!c) continue;
+      if(!c){
+        movingFrame(layouts[0],layout,Math.min(view.innerWidth,caps[0]),i,mix,t===0);
+        continue;
+      }
       const parent=all.get(c.slice(0,-1)),hit=q&&q.labels.length;
       // Leave the rotating figure arms clear of the badge during travel.
       const f=mix(p.f,q?.f??p.f)-(i===2&&hit ? .07*mid : 0);
@@ -300,8 +370,6 @@ function mount(container,{onSelect,pressKey:key}={}){
       p.g.style.opacity=hit?1:ghost;
       p.edge.style.opacity=q?1-.22*glow:ghost;
     }
-    movingFrame(mix(layouts[0].width,layout.width),mix(layouts[0].height,layout.height),
-      mix(Math.min(view.innerWidth,caps[0]),Math.min(view.innerWidth,caps[i])),t===0);
   }
   let source=null,viewport;
   function movingPoint(p,parent,f,bend,size){
@@ -310,12 +378,13 @@ function mount(container,{onSelect,pressKey:key}={}){
     p.size=size;
     place(p,p.ax,p.ay,parent.ax,parent.ay,f,bend,size);
   }
-  function movingFrame(width,height,cap,overview){
+  function movingFrame(from,to,startCap,i,mix,overview){
     const origin=all.get('');
-    viewport={width,height,cap,overview};
-    frame(width,height,cap,origin.ax,origin.ay);
-    port.scrollLeft=origin.ax*port.scrollWidth/width-port.clientWidth/2;
-    port.scrollTop=port.scrollHeight;
+    const width=mix(from.width,to.width),height=mix(from.height,to.height);
+    const cap=mix(startCap,Math.min(view.innerWidth,caps[i]));
+    const bounds=blend(from.bounds,to.bounds,mix);
+    viewport={width,height,cap,overview,bounds};
+    frame(width,height,cap,origin.ax,origin.ay,bounds);
   }
   // Redirect from the last rendered pose, even when the click arrives before
   // the preceding request gets another animation frame.
@@ -364,7 +433,10 @@ function mount(container,{onSelect,pressKey:key}={}){
         p.ax=parent.ax+(node.x-base.x)*scale;
         p.ay=parent.ay+(node.y-base.y)*scale;
       }
-      if(!c) continue;
+      if(!c){
+        movingFrame(from,to,from.cap,target,mix,!!((from.overview&&v===0)||(!target&&v===1)));
+        continue;
+      }
       const f=a&&b?mix(a.f,b.f):(a||b).f;
       const bend=a&&b?mix(a.bend,b.bend):(a||b).bend;
       const scale=mix(a?.size??1,1)*(1-.4*mid);
@@ -385,9 +457,6 @@ function mount(container,{onSelect,pressKey:key}={}){
       const opacity=a?.edgeOpacity??1;
       p.edge.style.opacity=a&&b?mix(opacity,1):a?opacity*outgoing:incoming;
     }
-    movingFrame(mix(from.width,to.width),mix(from.height,to.height),
-      mix(from.cap,Math.min(view.innerWidth,caps[target])),
-      !!((from.overview&&v===0)||(!target&&v===1)));
   }
   function settle(){
     if(request) view.cancelAnimationFrame(request);
@@ -423,7 +492,6 @@ function mount(container,{onSelect,pressKey:key}={}){
     preferred=i;
     if(i===target) return true;
     target=i;
-    follow=true;
     current='';
     if(reduced.matches){settle();return true;}
     // Reverse an All route in place. A different pair starts from this frame.
@@ -455,14 +523,11 @@ function mount(container,{onSelect,pressKey:key}={}){
 
   // The host owns the single native key, timing, audition and draft selection.
   // Arrow navigation can explore a prefix, but only a labeled node commits.
-  let follow=true;
   function activate(code,commit){
     if(disposed||request||!selectionEnabled||doc.hidden) return;
     const node=layouts[mode].points.get(code);
     if(!node||(commit&&!node.labels.length)) return;
-    follow=true;
     highlight(code);
-    center(code);
     (code?all.get(code).g:key).focus({preventScroll:true});
     if(commit) onSelect?.(code);
   }
@@ -470,14 +535,10 @@ function mount(container,{onSelect,pressKey:key}={}){
     if(disposed||!all.has(code)) return false;
     // The host calls trace('') immediately after filter(). Keep the morph.
     if(request&&!code) return true;
-    follow=key.dataset.down!=='true'&&doc.activeElement!==key;
     current=code;
     target=layouts[preferred].points.has(code)?preferred:0;
     if(request||mode!==target) settle();
-    else{
-      highlight(code);
-      center(follow?code:'');
-    }
+    else highlight(code);
     return true;
   }
   function state(){
@@ -488,7 +549,6 @@ function mount(container,{onSelect,pressKey:key}={}){
   const observer=new view.ResizeObserver(()=>{
     if(disposed||request||!port.clientWidth) return;
     size();
-    center(follow?current:'');
   });
   function dispose(){
     if(disposed) return;

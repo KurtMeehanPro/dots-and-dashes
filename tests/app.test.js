@@ -416,13 +416,16 @@ function installSvg(w, ids) {
   const svg = element(), lines = element(), nodes = element();
   svg.querySelector = selector => ({'.lines': lines, '.nodes': nodes})[selector];
   ids.tree.nodes = nodes.children;
+  ids.tree.svg = svg;
+  svg.removeAttribute = name => { delete svg[name]; };
   ids.tree.ownerDocument = doc;
   ids.tree.closest = selector => selector === 'main' ? ids.studio : null;
   ids.key.style = {};
   ids.studio.style = element().style;
   ids.tree.clientWidth = ids.tree.scrollWidth = 1440;
   ids.tree.clientHeight = ids.tree.scrollHeight = 640;
-  ids.tree.append = ids.key.before = () => {};
+  ids.tree.append = stage => { ids.tree.stage = stage; };
+  ids.key.before = () => {};
   doc.defaultView = w;
   doc.createComment = doc.createElementNS = element;
   doc.createElement = () => ({
@@ -432,6 +435,55 @@ function installSvg(w, ids) {
   w.matchMedia = () => ({matches: true, addEventListener() {}});
   w.ResizeObserver = class { observe() {} };
 }
+
+test('phone layouts fit both axes through all twelve routes and a mid-morph rotation', () => {
+  let frame, resize, fit;
+  function phone(w, portrait) {
+    const port = w.document.getElementById('tree');
+    fit = portrait ? 'portrait' : 'landscape';
+    w.innerWidth = portrait ? 390 : 844;
+    port.clientWidth = w.innerWidth - 12;
+    port.clientHeight = portrait ? 530 : 312;
+  }
+  const p = page('', 'file:', '', true, w => {
+    phone(w, true);
+    w.getComputedStyle = () => ({getPropertyValue: () => fit});
+    w.matchMedia = () => ({matches: false, addEventListener() {}});
+    w.ResizeObserver = class { constructor(fn) { resize = fn; } observe() {} };
+    w.requestAnimationFrame = fn => { frame = fn; return 1; };
+    w.cancelAnimationFrame = () => { frame = null; };
+  });
+  const {tree, key} = p.ids;
+  function check() {
+    const {width, height} = tree.stage.style;
+    assert.ok(parseFloat(width) <= tree.clientWidth + .01);
+    assert.ok(parseFloat(height) <= tree.clientHeight + .01);
+    const y = parseFloat(key.style.top) / 100 * parseFloat(height);
+    assert.ok(y >= 22 && y <= parseFloat(height) - 22);
+    const [, top, w, h] = tree.svg.viewBox.split(' ').map(Number);
+    for (const g of tree.nodes) {
+      if (g.style.display === 'none' || g.style.opacity === 0 || g.classList.junction) continue;
+      const [s,,,,x,y] = g.transform.slice(7, -1).split(' ').map(Number);
+      assert.ok(Math.min(x, w - x, y - top, top + h - y) >= 27 * s, g['data-code']);
+    }
+  }
+  for (const portrait of [true, false]) {
+    phone(p.w, portrait);
+    resize();
+    check();
+    for (const id of 'letters figures signs letters all figures letters signs figures all signs all'.split(' ')) {
+      p.click(id);
+      assert.ok(frame);
+      for (const dt of [150, 550, 350, 400]) {
+        if (id === 'figures') phone(p.w, dt === 550 ? !portrait : portrait);
+        p.tick(dt);
+        frame(p.w.performance.now());
+        check();
+      }
+      assert.equal(tree.svg.inert, undefined);
+    }
+  }
+});
 
 test('an unresolved X stays selected until confirmation or cancellation', () => {
   const p = page('', 'https:', '', true), {ids} = p;
