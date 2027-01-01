@@ -60,6 +60,14 @@ body[data-view=simple] { --transport-columns: 7 }
   padding-inline: .25rem 1.25rem;
   background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23142f40' stroke-width='2'/%3E%3C/svg%3E") no-repeat right .65rem center;
 }
+/* Seven equal columns leave only 134px for the longest label in Figures. */
+@media (min-width: 68rem) and ((min-height: 541px) or (min-width: 1101px)) {
+  body[data-view=simple] #transport #send {
+    white-space: nowrap;
+    padding-inline: .25rem;
+    letter-spacing: -.015em;
+  }
+}
 @media (forced-colors: active) {
   #transport #speed { appearance: auto; background-image: none; padding-inline: .25rem }
 }
