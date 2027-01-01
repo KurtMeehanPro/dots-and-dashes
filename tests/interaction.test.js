@@ -94,7 +94,7 @@ test('stop, replay from a snapshot, stale callbacks and speed changes', () => {
   assert.equal(api.press(), false);
 });
 
-test('audio uses the actual mark intervals and stops immediately on mute', () => {
+function audioFixture() {
   const calls = [];
   class Audio {
     state = 'running';
@@ -105,21 +105,26 @@ test('audio uses the actual mark intervals and stops immediately on mute', () =>
       }}};
     }
     createOscillator() {
-      return {frequency: {}, connect() {}, start() {}, disconnect() {},
+      return {frequency: {}, connect() {}, start() {}, disconnect() { calls.push('disconnect'); },
         stop(t) { calls.push(t ?? 'quiet'); }};
     }
     async close() {}
   }
+  return {Audio, calls};
+}
+
+test('audio uses the actual mark intervals and stops immediately on mute', () => {
+  const {Audio, calls} = audioFixture();
   const {api, at} = fixture({Audio});
   api.play([['.-']]);
   assert.deepEqual(calls, [10.1, 10.5, 10.5]);
   at(150); api.setMuted(true);
-  assert.equal(calls.at(-1), 'quiet');
+  assert.deepEqual(calls.slice(-2), ['quiet', 'disconnect']);
   assert.equal(api.isPlaying(), true);
   api.setMuted(false);
   assert.deepEqual(calls.slice(-2), [10.35, 10.35]);
   api.dispose();
-  assert.equal(calls.at(-1), 'quiet');
+  assert.deepEqual(calls.slice(-2), ['quiet', 'disconnect']);
 });
 
 test('late audio resume cannot sound a canceled press', async () => {
@@ -135,4 +140,35 @@ test('late audio resume cannot sound a canceled press', async () => {
   await Promise.resolve();
   assert.equal(count, 0);
   api.dispose();
+});
+
+test('the presentation tail leaves the audio release and ITU gaps on their original deadlines', () => {
+  for (const speed of [1, 0.5, 0.25]) {
+    const {Audio, calls} = audioFixture();
+    const {api, at, events, pending} = fixture({Audio, speed, tailMs: 500});
+    const end = 2100 / speed;
+    api.play(encode('AN E').words);
+    at(end + 499); // One late wakeup must not start another 500 ms wait.
+    assert.deepEqual(calls, [100, 500, 1100, 1300, 2100, 2100].map(t => 10 + t / speed / 1000));
+    assert.deepEqual(events.slice(-3).map(e => [e.type, e.atMs]),
+      [['markEnd', end], ['character', end], ['tail', end]]);
+    assert.deepEqual([...pending.values()], [end + 500]);
+    at(end + 500);
+    assert.equal(events.at(-1).type, 'end');
+    assert.equal(events.at(-1).atMs, end + 500);
+    assert.equal(pending.size, 0);
+  }
+});
+
+test('a queued tail callback cannot stop a replay or complete a canceled job', () => {
+  const {api, at, events, pending} = fixture({tailMs: 500});
+  api.play(encode('E').words); at(100);
+  const [old] = pending.keys();
+  api.replay(); old();
+  assert.equal(events.at(-1).type, 'markStart');
+  at(200);
+  const [current] = pending.keys();
+  api.stop(); current(); at(1000);
+  assert.deepEqual(events.filter(e => ['stop', 'end'].includes(e.type)).map(e => e.type), ['stop', 'stop']);
+  assert.equal(pending.size, 0);
 });

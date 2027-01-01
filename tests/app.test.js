@@ -259,7 +259,8 @@ test('canceled key, stale preview and view changes do not leak characters', () =
   assert.equal(p.ids.message.value, '');
   p.tree.onSelect('...'); p.tick(100); p.type('E'); p.tick(1000);
   assert.equal(p.ids.message.value, 'E');
-  p.click('play'); p.tick(100); p.click('send');
+  p.click('play'); p.tick(100); assert.ok(p.ids.send.disabled);
+  p.tick(500); p.click('send');
   assert.equal(p.ids.caption.textContent, '');
   p.click('play'); p.tick(100);
   assert.equal(p.ids.caption.textContent, 'E');
@@ -601,7 +602,8 @@ test('node activation cannot replace an audition, playback or manual path', () =
   assert.ok(t.classList.chosen);
   p.tick(300); p.click('play'); e.onclick();
   assert.ok(t.classList.chosen);
-  p.tick(300); p.tap(80); t.onclick();
+  p.tick(300); assert.ok(ids.key.disabled);
+  p.tick(500); p.tap(80); t.onclick();
   assert.ok(e.classList.chosen && !ids.key.disabled);
   p.tick(80); p.tap(250); p.tick(200);
   assert.equal(ids.message.value, 'TA');
@@ -749,5 +751,73 @@ for (const failure of ['throw','reject']) {
     p.play(); p.tick(1000);
     await Promise.resolve();
     p.check('page_view','playback_start','playback_start');
+  });
+}
+
+for (const view of ['simple', 'sparks']) {
+  for (const speed of [1, 0.5, 0.25]) {
+    test(view + ' holds the final released mark for 500 ms at ' + speed + '×', () => {
+      for (const [text, code] of [['E T', '-'], ['T E', '.']]) {
+        const p = measured(), {ids} = p;
+        p.show(); p.type(text);
+        ids.speed.value = String(speed); ids.speed.onchange();
+        if (view === 'sparks') p.click('send');
+        p.play(); p.tick(1100 / speed - 1);
+        assert.equal(ids.hand.dataset.down, 'true');
+        assert.equal(ids.caption.textContent, text[0]);
+        assert.ok(ids.play.disabled);
+        function checkFinish(playing) {
+          assert.equal(ids.hand.dataset.down, 'false');
+          assert.equal(ids.caption.textContent, text);
+          if (view === 'simple') assert.equal(ids.path.textContent, code);
+          assert.equal(ids.status.textContent, playing ? 'Playing…' : 'Playback complete.');
+          assert.equal(ids.stop.disabled, !playing);
+          assert.equal(ids.speed.disabled, playing);
+          assert.equal(ids.play.disabled, false);
+          assert.equal(p.controllers[1].isPlaying(), playing);
+        }
+        p.tick(1); checkFinish(true);
+        p.tick(499); checkFinish(true);
+        p.tick(1); checkFinish(false);
+        p.check('page_view', 'playback_start');
+      }
+    });
+  }
+
+  test(view + ' cancels the tail on stop, edit, navigation and loss of focus', () => {
+    for (const cancel of [
+      p => p.click('stop'), p => p.w.fire('keydown', {key: 'Escape'}),
+      p => p.w.fire('blur'), p => p.hide(),
+      p => { p.w.document.hidden = true; p.w.document.fire('visibilitychange'); },
+      p => p.navigate('#dd1.20.NEW'),
+      ...(view === 'sparks' ? [p => p.click('back')] : [p => p.type('NEW'), p => p.click('clear')])
+    ]) {
+      const p = measured();
+      p.show(); p.type('E');
+      if (view === 'sparks') p.click('send');
+      p.play(); p.tick(599);
+      assert.ok(p.controllers[1].isPlaying());
+      cancel(p);
+      assert.equal(p.controllers[1].isPlaying(), false);
+      const status = p.ids.status.textContent;
+      p.tick(1000);
+      assert.equal(p.ids.status.textContent, status);
+      assert.notEqual(status, 'Playback complete.');
+      p.check('page_view', 'playback_start');
+    }
+  });
+
+  test(view + ' accepts one deliberate Replay during the tail and ignores the old finish', () => {
+    const p = measured();
+    p.show(); p.type('T');
+    if (view === 'sparks') p.click('send');
+    p.play(); p.tick(550); p.play(); p.tick(250);
+    assert.equal(p.ids.hand.dataset.down, 'true');
+    assert.equal(p.ids.caption.textContent, '');
+    assert.equal(p.ids.status.textContent, 'Playing…');
+    p.tick(550);
+    assert.equal(p.ids.status.textContent, 'Playback complete.');
+    assert.equal(p.ids.caption.textContent, 'T');
+    p.check('page_view', 'playback_start', 'playback_start');
   });
 }
