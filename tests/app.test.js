@@ -439,6 +439,26 @@ function installSvg(w, ids) {
   w.ResizeObserver = class { observe() {} };
 }
 
+test('desktop scrollbar reservation uses the viewport including the scrollbar', () => {
+  let reserved;
+  const p = page('', 'file:', '', true, w => {
+    w.innerWidth = 741;
+    w.innerHeight = 650;
+    w.document.body.clientWidth = 724;
+    w.document.body.classList.toggle = (name, value) => {
+      if (name === 'tree-desktop') reserved = value;
+    };
+  });
+  assert.equal(reserved, true);
+  for (const [width, height, expected] of [[740,650,false], [844,390,false],
+    [1100,540,false], [1101,540,true], [741,541,true], [390,844,false]]) {
+    p.w.innerWidth = width;
+    p.w.innerHeight = height;
+    p.w.fire('resize');
+    assert.equal(reserved, expected);
+  }
+});
+
 test('desktop morphs interpolate compact endpoints without chasing rounded layout widths', () => {
   let frame, cap = 1600, reads = 0, signal = 0;
   const p = page('', 'file:', '', true, w => {

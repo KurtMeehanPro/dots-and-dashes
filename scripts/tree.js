@@ -592,7 +592,15 @@ function mount(container,{onSelect,pressKey:key}={}){
       moving:!!request,entries:layouts[mode].points.get(current).labels.slice()};
   }
   const motionChanged=()=>{if(reduced.matches&&request) settle();};
+  // A classic scrollbar can change the width used by WebKit media queries.
+  // Use the outer layout viewport (including its scrollbar) to avoid a loop.
+  function reserveScrollbar(){
+    const {innerWidth:w,innerHeight:h}=view;
+    doc.body.classList.toggle('tree-desktop',w>1100||(w>740&&h>540));
+  }
+  reserveScrollbar();
   const resized=()=>{
+    reserveScrollbar();
     desktop=null;
     if(!request&&!disposed&&port.clientWidth) size();
   };
@@ -614,6 +622,7 @@ function mount(container,{onSelect,pressKey:key}={}){
     home.replaceWith(key);
     stage.remove();
     shell.style.removeProperty('--tree-cap');
+    doc.body.classList.toggle('tree-desktop',false);
     instances.delete(container);
   }
   finish(0);

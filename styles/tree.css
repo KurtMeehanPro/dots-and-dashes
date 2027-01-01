@@ -1,5 +1,6 @@
-/* The panel's animated width belongs only to main, not its descendants. */
-@property --tree-cap { syntax: "<length>"; inherits: false; initial-value: 1760px }
+/* Keep the cap local to main and resolve its length only in max-width.
+   A registered <length> applies page zoom twice in WebKit. */
+@property --tree-cap { syntax: "*"; inherits: false; initial-value: 1760px }
 /* The host supplies the header, category buttons, editor and native key. */
 body[data-view=simple] main:has(.tree-stage) {
   width: 100%;
@@ -7,6 +8,8 @@ body[data-view=simple] main:has(.tree-stage) {
   margin-inline: auto;
   gap: 10px;
 }
+/* Keep the desktop editor width steady when the page gets shorter. */
+:root:has(body[data-view=simple].tree-desktop) { overflow-y: scroll }
 /* Fractional drawing edges must never summon a scrollbar mid-morph. */
 #tree:has(.tree-stage svg[inert]) { overflow: clip }
 #studio:has(.tree-stage) {
@@ -61,12 +64,20 @@ body[data-view=simple] main:has(.tree-stage) {
 /* Keep the paper still as the drawing changes scale. A tinted ring avoids
    rasterizing a blurred shadow for each of the 27 incoming letters. */
 @media (min-width: 741px) and (min-height: 541px), (min-width: 1101px) {
+  /* A fraction of a pixel must not add a scrollbar when inert clears. */
+  body[data-view=simple] #tree:has(.tree-stage) { overflow: clip }
   .tree-stage {
     background: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAYAAACM/rhtAAAAS0lEQVR42u3TuwkAIBBEwSvS/lORA1vwAxYhOsHLB5aN2lvcXAACAgICAgICAgL+AiyrPJUbgRs2Tgn44sReDAgICAgICAgI+B9wArxcMSS1IzLBAAAAAElFTkSuQmCC") center top / 20px 20px;
   }
   .tree-stage svg > rect { display: none }
   .tree-stage .halo { filter: none }
   .tree-stage .halo .ring { fill: var(--glow); fill-opacity: .25; stroke-width: 5 }
+}
+
+/* At the narrow desktop limit Press has less than 2px below it. */
+@media (min-width: 741px) and (max-width: 920px) and (min-height: 541px) {
+  .tree-stage #key:focus-visible { outline-offset: -3px; outline-color: white }
+  .tree-stage #key[data-down=true] { transform: none; box-shadow: inset 0 -1px #ac7511 }
 }
 
 /* The tree fits its stage. Let vertical swipes reach the editor and controls. */
