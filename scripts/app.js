@@ -208,6 +208,34 @@
   window.addEventListener('pagehide', stop);
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
 
+  // The collector accepts only these two fixed events. Never build a report from editor or link data.
+  const countPlayback = (() => {
+    if (location.origin !== 'https://kurtmeehanpro.github.io' ||
+        !['/dots-and-dashes/', '/dots-and-dashes/index.html'].includes(location.pathname)) return () => {};
+
+    function report(event) {
+      try {
+        fetch('https://km-analytics.kurt-meehan-pro.workers.dev/project-event', {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+          body: JSON.stringify({ project: 'dots_and_dashes', page: 'app', event }),
+          credentials: 'omit', referrerPolicy: 'no-referrer', keepalive: true
+        }).catch(() => {});
+      } catch {
+        // Delivery is best effort. Playback and editing must work offline.
+      }
+    }
+
+    let away = false;
+    window.addEventListener('pagehide', e => { if (e.isTrusted) away = true; });
+    window.addEventListener('pageshow', e => {
+      if (!e.isTrusted) return;
+      away = false;
+      report('page_view');
+    });
+    return () => { if (!away) report('playback_start'); };
+  })();
+
   function playbackEvent(e) {
     if (!sending) return;
     if (e.type === 'markStart' || e.type === 'markEnd') {
@@ -223,7 +251,7 @@
       tell('Playback complete.');
     }
   }
-  $('play').onclick = () => {
+  $('play').onclick = event => {
     if ($('play').disabled || document.hidden) return;
     stop();
     invalidateCopy();
@@ -232,7 +260,10 @@
     caption.textContent = '';
     tell('Playing…');
     controls();
-    player.play(encoded.words);
+    const started = player.play(encoded.words);
+    if (started && event?.isTrusted && !event.defaultPrevented && event.currentTarget === $('play')) {
+      countPlayback();
+    }
     $($('bunker').hidden ? 'studio' : 'scene').scrollIntoView({ block: 'start' });
   };
   $('stop').onclick = () => { stop(); tell('Stopped.'); };
