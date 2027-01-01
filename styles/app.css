@@ -5,8 +5,9 @@ body { margin: auto; max-width: 1760px; padding: clamp(12px, 2vw, 32px) }
 header, #filter, .row { display: flex; gap: .55rem; align-items: center; flex-wrap: wrap }
 header { justify-content: space-between; padding: .65rem .8rem }
 #filter { gap: .35rem; margin-left: auto; justify-content: flex-end }
-#filter [aria-pressed=true] { background: #142f40; color: white; border-color: #142f40 }
-#filter button:not(#all)::before { content: ""; display: inline-block; width: .68rem; height: .68rem; margin-right: .48rem }
+#filter .categories { display: flex; gap: inherit }
+#filter .categories [aria-pressed=true] { background: #142f40; color: white; border-color: #142f40 }
+#filter .categories button:not(#all)::before { content: ""; display: inline-block; width: .68rem; height: .68rem; margin-right: .48rem }
 #letters::before { background: #078578; border-radius: 50% }
 #figures::before { background: #f9bd41; border-radius: 2px }
 #signs::before { background: #dd593e; transform: rotate(45deg); border-radius: 2px }

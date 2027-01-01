@@ -12,9 +12,23 @@
 
   // One voice. The audio clock owns every playback edge, including the final stop.
   function voice(Audio, clock) {
-    let ctx, osc, generation = 0;
-    function quiet() {
+    let ctx, osc, envelope, generation = 0;
+    function quiet(fade = false) {
       generation++;
+      // A mid-mark pause can cut a nonzero sample. Release just the outgoing voice.
+      if (fade && osc) {
+        try {
+          const outgoing = osc, now = ctx.currentTime;
+          const level = envelope.value;
+          envelope.cancelScheduledValues(now);
+          envelope.setValueAtTime(level, now);
+          envelope.linearRampToValueAtTime(0, now + 0.003);
+          outgoing.onended = () => outgoing.disconnect();
+          outgoing.stop(now + 0.003);
+          osc = null;
+          return;
+        } catch {} // Fall through to immediate silence on older Web Audio engines.
+      }
       try { osc?.stop(); } catch {}
       try { osc?.disconnect(); } catch {}
       osc = null;
@@ -30,6 +44,7 @@
         const end = plan && origin + plan.durationMs / 1000;
         if (plan && end <= base) return;
         const gain = ctx.createGain();
+        envelope = gain.gain;
         osc = ctx.createOscillator();
         osc.frequency.value = 600;
         osc.connect(gain);
@@ -89,13 +104,13 @@
     }
 
     // Drain overdue events in order. Stale callbacks cannot operate on a new job.
-    function pump(batch, drainOnly = false) {
-      while (job === batch) {
+    function pump(batch, through = null) {
+      while (job === batch && batch.pausedAt == null) {
         const [offset, type, code, mark] = batch.events[batch.index];
         const at = batch.start + offset;
-        const wait = at - clock.now();
+        const wait = at - (through ?? clock.now());
         if (wait > 0) {
-          if (!drainOnly) batch.timer = clock.set(() => pump(batch), Math.ceil(wait));
+          if (through === null) batch.timer = clock.set(() => pump(batch), Math.ceil(wait));
           return;
         }
         if (type === 'character') prefix = '';
@@ -110,7 +125,7 @@
       if (job) {
         const pending = job;
         clock.clear(pending.timer);
-        pump(pending, true);
+        pump(pending, clock.now());
         if (disposed || down !== null || (job && job !== pending)) return false;
         job = null;
       }
@@ -159,6 +174,31 @@
       pump(batch);
       return true;
     }
+    function isPaused() { return job?.pausedAt != null; }
+    function pause() {
+      if (job?.source !== 'playback' || isPaused()) return false;
+      const batch = job, now = clock.now();
+      clock.clear(batch.timer);
+      // Commit edges already due, even if the UI timer was late. The tail stays replayable.
+      if (now >= batch.start + batch.durationMs) {
+        pump(batch);
+        return false;
+      }
+      pump(batch, now);
+      if (job !== batch) return false;
+      batch.pausedAt = now;
+      tone.quiet(true);
+      return true;
+    }
+    function resume() {
+      if (!isPaused()) return false;
+      // Keep the event cursor and partial interval. A fresh identity rejects pre-pause callbacks.
+      const elapsed = job.pausedAt - job.start;
+      const batch = job = {...job, start: clock.now() - elapsed, pausedAt: null};
+      if (!muted) tone.sound(batch);
+      pump(batch);
+      return true;
+    }
     // Ordinary Stop keeps its replay snapshot. Replacing a greeting must not.
     function clearReplay() { last = null; }
     function setSpeed(next) {
@@ -172,7 +212,7 @@
       muted = Boolean(next);
       if (muted) tone.quiet();
       else if (down !== null) tone.sound();
-      else if (job?.source === 'playback') tone.sound(job);
+      else if (job?.source === 'playback' && !isPaused()) tone.sound(job);
     }
     const hide = () => { if (globalThis.document?.hidden) stop(); };
     globalThis.addEventListener?.('blur', stop);
@@ -187,8 +227,8 @@
       stop();
       tone.close();
     }
-    return {press, release, play, replay: () => !!last && play(last), stop, clearReplay,
-      setSpeed, setMuted, dispose, isPlaying: () => job?.source === 'playback'};
+    return {press, release, play, pause, resume, isPaused, replay: () => !!last && play(last), stop, clearReplay,
+      setSpeed, setMuted, dispose, isPlaying: () => job?.source === 'playback' && !isPaused()};
   }
 
   const api = Object.freeze({create});

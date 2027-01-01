@@ -172,3 +172,69 @@ test('a queued tail callback cannot stop a replay or complete a canceled job', (
   assert.deepEqual(events.filter(e => ['stop', 'end'].includes(e.type)).map(e => e.type), ['stop', 'stop']);
   assert.equal(pending.size, 0);
 });
+
+test('pause freezes the cursor inside marks and all gaps, including an overdue edge', () => {
+  const words = encode('AN E').words;
+  for (const speed of [1, 0.5, 0.25]) {
+    const reference = fixture({speed, tailMs: 500});
+    reference.api.play(words); reference.at(12000);
+    for (const offset of [0, 55, 100, 150, 200, 367, 500, 666, 800, 1200, 1300, 1713, 2099]) {
+      const {api, at, events, pending} = fixture({speed, tailMs: 500});
+      api.play(words);
+      const [stale] = pending.keys(), pauseAt = offset / speed;
+      at(pauseAt, false);
+      assert.equal(api.pause(), true);
+      assert.ok(api.isPaused() && !api.isPlaying());
+      assert.ok(!api.press() && !api.pause());
+      at(pauseAt + 3000); stale();
+      assert.equal(pending.size, 0);
+      assert.deepEqual(events, reference.events.filter(e => e.atMs <= pauseAt));
+      assert.equal(api.resume(), true);
+      assert.ok(api.isPlaying() && !api.isPaused() && !api.resume());
+      stale();
+      assert.equal(pending.size, 1);
+      at(15000);
+      assert.deepEqual(events, reference.events.map(e => e.atMs <= pauseAt ? e : {...e, atMs:e.atMs + 3000}));
+      assert.equal(pending.size, 0);
+    }
+  }
+});
+
+test('paused playback stays silent on unmute and reschedules only remaining audio', () => {
+  const {Audio, calls} = audioFixture();
+  const {api, at} = fixture({Audio});
+  api.play(encode('TE').words);
+  at(125); api.pause();
+  assert.deepEqual(calls.slice(-2), ['quiet', 'disconnect']);
+  const count = calls.length;
+  api.setMuted(true); api.setMuted(false); at(3125);
+  assert.equal(calls.length, count);
+  api.resume();
+  const remaining = n => calls.slice(-n).map(t => Math.round((t - 10) * 1000));
+  assert.deepEqual(remaining(3), [175, 575, 575]);
+  at(3400); api.pause(); at(5400); api.resume(); // 100 ms into the letter gap.
+  assert.deepEqual(remaining(2), [300, 300]);
+  api.pause(); api.stop(); assert.equal(api.resume(), false);
+});
+
+test('late audio resolution, manual input, cancellation and the tail cannot resurrect a pause', async () => {
+  let resolve, scheduled = 0;
+  class Audio {
+    state = 'suspended';
+    currentTime = 0;
+    resume() { return new Promise(done => { resolve = done; }); }
+    createGain() { scheduled++; }
+  }
+  const {api, at, events} = fixture({Audio, tailMs: 500});
+  api.play(encode('T').words); at(50); api.pause();
+  resolve(); await Promise.resolve();
+  assert.equal(scheduled, 0);
+  api.setSpeed(0.5); assert.equal(api.resume(), false);
+  api.setMuted(true); api.press(); assert.equal(api.pause(), false); api.stop();
+  api.replay(); at(650, false);
+  assert.equal(api.pause(), false);
+  assert.equal(events.at(-1).type, 'tail');
+  at(1150); assert.equal(events.at(-1).type, 'end');
+  api.replay(); api.pause(); api.dispose();
+  assert.ok(!api.isPaused() && !api.resume());
+});

@@ -237,7 +237,7 @@ test('Space on the page is timed input without intercepting editing or other con
     p.w.fire('keydown', {code: 'Space', target, ...extra, preventDefault() { handled = true; }});
     return handled;
   };
-  for (const id of ['message','notation','speed','filter','letters','spacebar','share','link']) {
+  for (const id of ['message','notation','speed','filter','letters','top-play','spacebar','share','link']) {
     assert.equal(press(p.ids[id]), false);
   }
   const body = p.w.document.body;
@@ -782,6 +782,9 @@ function measured({origin = published, pathname = '/dots-and-dashes/', hash = ''
   };
   p.show = (persisted = false) => p.w.fire('pageshow', {isTrusted:true, persisted});
   p.hide = () => p.w.fire('pagehide', {isTrusted:true, persisted:true});
+  p.top = (overrides = {}) => p.ids['top-play'].onclick({
+    type:'click', isTrusted:true, currentTarget:p.ids['top-play'], ...overrides
+  });
   p.play = (overrides = {}) => p.ids.play.onclick({
     type:'click', isTrusted:true, currentTarget:p.ids.play, ...overrides
   });
@@ -972,3 +975,83 @@ for (const view of ['simple', 'sparks']) {
     p.check('page_view', 'playback_start', 'playback_start');
   });
 }
+
+test('an incoming message stays silent until header Play, then pauses and resumes the same mark', () => {
+  const p = measured({hash:'#dd1.20.TE'}), {ids} = p;
+  const top = ids['top-play'];
+  p.show();
+  function action(name) {
+    assert.equal(top.disabled, false);
+    assert.equal(top['aria-label'], name);
+    assert.equal(top.textContent, name === 'Pause' ? '⏸' : '▶');
+  }
+  action('Play');
+  assert.equal(p.sounds(), 0);
+  p.check('page_view');
+  p.top(); action('Pause'); p.tick(137); p.top(); action('Resume');
+  assert.ok(!ids.stop.disabled && ids.play.disabled && ids.speed.disabled && ids.share.disabled &&
+    ids.spacebar.disabled && ids.send.disabled && ids.key.disabled);
+  p.click('mute'); p.click('mute'); p.tick(3000);
+  assert.equal(ids.path.textContent, '-');
+  assert.equal(ids.caption.textContent, '');
+  assert.equal(ids.status.textContent, 'Paused.');
+  p.top(); action('Pause'); p.tick(162);
+  assert.equal(ids.caption.textContent, '');
+  p.tick(1); assert.equal(ids.caption.textContent, 'T');
+  p.tick(119); p.top(); p.tick(1200); p.top(); p.tick(180);
+  assert.equal(ids.path.textContent, '-');
+  p.tick(1); assert.equal(ids.path.textContent, '.');
+  p.tick(100); action('Play');
+  assert.equal(ids.caption.textContent, 'TE');
+  assert.ok(!ids.play.disabled && !ids.stop.disabled);
+  p.tick(499); assert.equal(ids.status.textContent, 'Playing…');
+  p.tick(1); assert.equal(ids.status.textContent, 'Playback complete.');
+  p.check('page_view', 'playback_start');
+});
+
+test('both controls share one playback, one count per fresh start and deliberate tail replay', () => {
+  const p = measured(), {ids} = p;
+  p.show(); p.type('E'); p.play(); p.tick(30); p.top();
+  assert.equal(ids['top-play']['aria-label'], 'Resume');
+  p.play(); p.tick(999);
+  assert.equal(ids.caption.textContent, '');
+  p.top(); p.tick(70); p.top(); // Header Replay during the old tail.
+  assert.equal(ids.caption.textContent, '');
+  p.tick(100); p.play(); p.tick(599);
+  assert.equal(ids.status.textContent, 'Playing…');
+  p.tick(1); assert.equal(ids.status.textContent, 'Playback complete.');
+  p.click('send'); assert.ok(ids['top-play'].disabled); p.top();
+  p.check('page_view', 'playback_start', 'playback_start', 'playback_start');
+});
+
+test('paused playback cannot cross cancellation, edits, navigation or a replacement message', () => {
+  for (const cancel of [
+    p => p.click('stop'), p => p.click('clear'), p => p.type('A'), p => p.navigate('#dd1.20.NEW'),
+    p => p.w.fire('blur'), p => p.w.fire('keydown', {key:'Escape'}), p => p.hide(),
+    p => { p.w.document.hidden = true; p.w.document.fire('visibilitychange'); }
+  ]) {
+    const p = measured({hash:'#dd1.20.TE'});
+    p.show(); p.top(); p.tick(230); p.top(); cancel(p); p.tick(5000);
+    assert.equal(p.controllers[1].resume(), false);
+    assert.ok(p.ids.stop.disabled && !p.ids.speed.disabled);
+    assert.equal(p.ids['top-play']['aria-label'], 'Play');
+    assert.equal(p.ids.caption.textContent, '');
+    assert.notEqual(p.ids.status.textContent, 'Playback complete.');
+    p.check('page_view', 'playback_start');
+  }
+});
+
+test('header activation respects validity, manual keying, tree previews and trusted start attribution', () => {
+  const p = measured(), {ids} = p;
+  p.show(); p.top(); p.type('💡'); p.top();
+  p.type('T'); p.tap(50); p.top(); p.tick(200);
+  p.tree.onSelect('-..-'); p.top(); p.tick(1500); p.top(); p.click('stop');
+  p.w.document.hidden = true; p.top(); p.w.document.hidden = false;
+  p.top({defaultPrevented:true});
+  assert.ok(ids.stop.disabled);
+  p.top({isTrusted:false}); p.click('stop');
+  p.top({currentTarget:ids.play}); p.click('stop');
+  p.check('page_view');
+  p.top({detail:0}); p.top({pointerType:'touch'}); p.top({detail:0});
+  p.check('page_view', 'playback_start');
+});

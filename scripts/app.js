@@ -2,6 +2,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const message = $('message'), speed = $('speed'), key = $('key'), caption = $('caption');
+  const topPlay = $('top-play');
   const tell = text => { $('status').textContent = text; };
   // Only the player follows the speed selector. Recognition stays at 1×.
   const hand = MorseInteraction.create({ onEvent: inputEvent });
@@ -46,6 +47,12 @@
     $('alt').textContent = options.length > 1 ? 'Add ' + options[1].label : '';
     $('play').disabled = !ready || (busy && !settling) || incomplete;
     $('play').textContent = played ? 'Replay' : 'Play';
+    if (topPlay) {
+      const action = !sending || settling ? 'Play' : player.isPaused() ? 'Resume' : 'Pause';
+      topPlay.disabled = !$('bunker').hidden || (!sending && $('play').disabled);
+      topPlay.textContent = action === 'Pause' ? '⏸' : '▶';
+      topPlay.setAttribute('aria-label', action);
+    }
     $('stop').disabled = !busy && !incomplete;
     $('copy').disabled = $('share').disabled = $('send').disabled = !ready || busy || incomplete;
     $('spacebar').disabled = !canCompose() || !valid || message.value.length >= MorseShare.MAX_TEXT;
@@ -266,8 +273,8 @@
       tell('Playback complete.');
     }
   }
-  $('play').onclick = event => {
-    if ($('play').disabled || document.hidden) return;
+  function startPlayback(button, event) {
+    if (button.disabled || document.hidden) return;
     stop();
     invalidateCopy();
     played = sending = true;
@@ -276,10 +283,19 @@
     tell('Playing…');
     controls();
     const started = player.play(encoded.words);
-    if (started && event?.isTrusted && !event.defaultPrevented && event.currentTarget === $('play')) {
+    if (started && event?.isTrusted && !event.defaultPrevented && event.currentTarget === button) {
       countPlayback();
     }
     $($('bunker').hidden ? 'studio' : 'scene').scrollIntoView({ block: 'start' });
+  }
+  $('play').onclick = event => startPlayback($('play'), event);
+  if (topPlay) topPlay.onclick = event => {
+    if (topPlay.disabled || document.hidden || event?.defaultPrevented) return;
+    if (!sending || settling) return startPlayback(topPlay, event);
+    if (player.isPaused()) {
+      if (player.resume()) tell('Playing…');
+    } else if (player.pause()) tell('Paused.');
+    controls();
   };
   $('stop').onclick = () => { stop(); tell('Stopped.'); };
   function view(bunker) {
