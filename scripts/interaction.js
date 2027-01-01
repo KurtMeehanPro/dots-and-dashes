@@ -64,8 +64,9 @@
     return {sound, quiet, close};
   }
 
-  function create({onEvent = () => {}, speed = 1, muted = false, clock = realClock,
+  function create({onEvent = () => {}, speed = 1, muted = false, tailMs = 0, clock = realClock,
     Audio = globalThis.AudioContext || globalThis.webkitAudioContext} = {}) {
+    if (!Number.isFinite(tailMs) || tailMs < 0) throw new RangeError('Invalid playback tail');
     let unit = timing.unitMs({speed});
     const tone = voice(Audio, clock);
     let down = null, prefix = '', job = null, last = null, disposed = false;
@@ -150,7 +151,9 @@
           [s.endMs, 'markEnd', code.slice(0, i + 1), mark]);
         if (i + 1 === code.length) events.push([s.endMs, 'character', code]);
       }
-      events.push([plan.durationMs, 'end']);
+      // Hold the presentation only. The audio clock still releases at the last mark.
+      if (tailMs) events.push([plan.durationMs, 'tail']);
+      events.push([plan.durationMs + tailMs, 'end']);
       const batch = job = {...plan, source: 'playback', start: clock.now(), index: 0, events};
       if (!muted) tone.sound(batch);
       pump(batch);

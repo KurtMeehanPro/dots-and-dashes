@@ -5,8 +5,8 @@
   const tell = text => { $('status').textContent = text; };
   // Only the player follows the speed selector. Recognition stays at 1×.
   const hand = MorseInteraction.create({ onEvent: inputEvent });
-  const player = MorseInteraction.create({ onEvent: playbackEvent });
-  let muted = false, sending = false, played = false, held = null;
+  const player = MorseInteraction.create({ onEvent: playbackEvent, tailMs: 500 });
+  let muted = false, sending = false, settling = false, played = false, held = null;
   let draft = '', preview = null, pending = false, gap = false, canSpace = false;
   let encoded, ready = false, revision = 0, cursor = 0;
   const categories = ['all', 'letters', 'figures', 'signs'];
@@ -40,7 +40,7 @@
     $('alt').hidden = options.length < 2;
     $('alt').disabled = busy;
     $('alt').textContent = options.length > 1 ? 'Add ' + options[1].label : '';
-    $('play').disabled = !ready || busy || incomplete;
+    $('play').disabled = !ready || (busy && !settling) || incomplete;
     $('play').textContent = played ? 'Replay' : 'Play';
     $('stop').disabled = !busy && !incomplete;
     $('copy').disabled = $('share').disabled = $('send').disabled = !ready || busy || incomplete;
@@ -93,7 +93,7 @@
     if (sending) tell('Stopped.');
     else if (draft || pending || preview) tell('');
     held = preview = null;
-    sending = pending = canSpace = false;
+    sending = settling = pending = canSpace = false;
     draft = '';
     hand.stop();
     player.stop();
@@ -247,8 +247,11 @@
       if (encoded.normalized[cursor] === ' ') cursor++;
       caption.textContent = encoded.normalized.slice(0, ++cursor);
       caption.scrollTop = caption.scrollHeight;
+    } else if (e.type === 'tail') {
+      settling = true;
+      controls();
     } else if (e.type === 'end') {
-      sending = false;
+      sending = settling = false;
       controls();
       tell('Playback complete.');
     }
