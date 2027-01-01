@@ -1,0 +1,322 @@
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const message = $('message'), speed = $('speed'), key = $('key'), caption = $('caption');
+  const tell = text => { $('status').textContent = text; };
+  // Only the player follows the speed selector. Recognition stays at 1×.
+  const hand = MorseInteraction.create({ onEvent: inputEvent });
+  const player = MorseInteraction.create({ onEvent: playbackEvent });
+  let muted = false, sending = false, played = false, held = null;
+  let draft = '', preview = null, pending = false, gap = false, canSpace = false;
+  let encoded, ready = false, revision = 0, cursor = 0;
+  const categories = ['all', 'letters', 'figures', 'signs'];
+  let category = 'all';
+  // scripts/tree.js renders into #tree. Only an explicit node selection emits
+  // onSelect(code). trace('') clears the path. filter(name) takes a category above.
+  // There is one native Press key. The renderer may position it at its root.
+  const tree = globalThis.MorseTree?.mount($('tree'), { onSelect: audition, pressKey: key });
+  const choices = code => Morse.lookup(code)?.labels.filter(e => e.category !== 'prosign') || [];
+
+  function path(code) {
+    const node = Morse.lookup(code);
+    tree?.trace(node ? code : '');
+    $('path').textContent = code;
+    $('meaning').textContent = !code ? '' : !node ? 'Invalid path' :
+      node.labels.map(e => e.label).join(' / ') || 'Continue the path';
+  }
+  function canSelectNode() {
+    return !sending && !pending && held === null && !preview && !draft && $('bunker').hidden;
+  }
+  function controls() {
+    const busy = sending || !!preview || held !== null;
+    const incomplete = pending || !!draft;
+    const options = choices(draft);
+    tree?.setSelectionEnabled(canSelectNode());
+    key.disabled = sending || !!preview || !!draft;
+    for (const name of categories) $(name).disabled = busy || incomplete;
+    $('add').hidden = !options.length;
+    $('add').disabled = busy;
+    $('add').textContent = options.length ? 'Add ' + options[0].label : '';
+    $('alt').hidden = options.length < 2;
+    $('alt').disabled = busy;
+    $('alt').textContent = options.length > 1 ? 'Add ' + options[1].label : '';
+    $('play').disabled = !ready || busy || incomplete;
+    $('play').textContent = played ? 'Replay' : 'Play';
+    $('stop').disabled = !busy && !incomplete;
+    $('copy').disabled = $('share').disabled = $('send').disabled = !ready || busy || incomplete;
+    speed.disabled = sending;
+    $('transport').classList.toggle('playing', sending);
+    $('clear').disabled = !message.value && !busy && !incomplete &&
+      !$('path').textContent && category === 'all';
+  }
+  function invalidateCopy() {
+    revision++;
+    $('link').hidden = true;
+    $('link').value = '';
+  }
+  function refresh() {
+    invalidateCopy();
+    played = false;
+    cursor = 0;
+    caption.textContent = '';
+    const text = message.value;
+    let error = '';
+    if (text.length > MorseShare.MAX_TEXT) error = 'Use up to 250 characters.';
+    else if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(text)) error = 'Remove control characters.';
+    encoded = Morse.encode(error ? '' : text);
+    if (encoded.unsupported.length) {
+      const names = encoded.unsupported.map(c => 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0'));
+      error = 'Unsupported characters: ' + names.slice(0, 6).join(', ') + (names.length > 6 ? '…' : '');
+    }
+    ready = !error && !!encoded.words.length;
+    message.setAttribute('aria-invalid', String(!!error));
+    $('validation').textContent = error;
+    $('notation').value = encoded.notation;
+    tell('');
+    controls();
+  }
+  function append(ch) {
+    const value = message.value + (gap && ch !== ' ' && !/\s$/.test(message.value) ? ' ' : '') + ch;
+    if (value.length > MorseShare.MAX_TEXT) {
+      tell('Message full. Edit the text before adding more.');
+      return false;
+    }
+    gap = false;
+    message.value = value;
+    refresh();
+    return true;
+  }
+
+  function stop() {
+    if (sending) tell('Stopped.');
+    else if (draft || pending || preview) tell('');
+    held = preview = null;
+    sending = pending = canSpace = false;
+    draft = '';
+    hand.stop();
+    player.stop();
+    key.dataset.down = $('hand').dataset.down = 'false';
+    path('');
+    controls();
+  }
+  function finish(code) {
+    const labels = Morse.lookup(code)?.labels || [];
+    const text = choices(code);
+    canSpace = false;
+    draft = '';
+    if (!labels.length) tell('Incomplete or invalid signal. Nothing added.');
+    else if (!text.length) tell(labels[0].label + ' is an operator signal. Nothing added.');
+    else if (labels.length === 1) canSpace = append(text[0].label);
+    else {
+      draft = code;
+      tell('Shared code. Choose a label or stop to discard.');
+    }
+    controls();
+  }
+  function inputEvent(e) {
+    if (e.source === 'manual') {
+      if (e.type === 'markStart' || e.type === 'markEnd') {
+        pending = e.type === 'markEnd';
+        key.dataset.down = String(!pending);
+        path(e.code);
+      } else if (e.type === 'character') {
+        pending = false;
+        finish(e.code);
+      } else if (e.type === 'word' && canSpace) gap = true;
+      return;
+    }
+    if (!preview) return;
+    if (e.type === 'markStart') path(e.code);
+    if (e.type === 'end') {
+      const code = preview;
+      preview = null;
+      finish(code);
+    }
+  }
+  function audition(code) {
+    if (!canSelectNode() || document.hidden || !code || !Morse.lookup(code)?.labels.length) return;
+    hand.stop();
+    canSpace = false;
+    preview = code;
+    controls();
+    hand.play([[code]]);
+  }
+  for (const [i, id] of ['add', 'alt'].entries()) {
+    $(id).onclick = () => {
+      const entry = choices(draft)[i];
+      if (!entry) return;
+      hand.stop();
+      if (append(entry.label)) draft = '';
+      controls();
+    };
+  }
+  function filter(name) {
+    category = name;
+    for (const id of categories) $(id).setAttribute('aria-pressed', String(id === name));
+    tree?.filter(name);
+    path('');
+    controls();
+  }
+  $('filter').hidden = !tree;
+  for (const name of categories) $(name).onclick = () => filter(name);
+
+  function begin(id) {
+    if (held !== null || key.disabled || document.hidden || !$('bunker').hidden) return;
+    held = id;
+    if (!hand.press()) held = null;
+    // press() may first drain an overdue, ambiguous character.
+    if (draft) { hand.stop(); held = null; key.dataset.down = 'false'; path(draft); }
+    controls();
+  }
+  function release(id) {
+    if (held !== id) return;
+    held = null;
+    hand.release();
+    controls();
+  }
+  key.onpointerdown = e => {
+    if (e.button !== 0 || e.isPrimary === false || held !== null || key.disabled) return;
+    e.preventDefault();
+    key.focus({ preventScroll: true });
+    begin(e.pointerId);
+    if (held === e.pointerId) {
+      try { key.setPointerCapture(e.pointerId); } catch {}
+    }
+  };
+  // Assistive activation without a pointer or a held key is a short press.
+  key.onclick = e => {
+    if (e.detail === 0 && !e.pointerType && !key.disabled) {
+      begin('assist');
+      release('assist');
+    }
+  };
+  window.addEventListener('pointerup', e => release(e.pointerId), true);
+  const lost = e => { if (held === e.pointerId) stop(); };
+  key.onlostpointercapture = lost;
+  window.addEventListener('pointercancel', lost, true);
+  window.addEventListener('keydown', e => {
+    if (e.isComposing || e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    if (e.key === 'Escape' && !$('stop').disabled) return stop();
+    if (!(e.code === 'Space' && (e.target === document.body || e.target === key)) &&
+        !(e.key === 'Enter' && e.target === key)) return;
+    if (!$('bunker').hidden || key.disabled) return;
+    e.preventDefault();
+    if (!e.repeat) begin(e.code);
+  });
+  window.addEventListener('keyup', e => release(e.code), true);
+  window.addEventListener('blur', stop);
+  window.addEventListener('pagehide', stop);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+
+  function playbackEvent(e) {
+    if (!sending) return;
+    if (e.type === 'markStart' || e.type === 'markEnd') {
+      $('hand').dataset.down = String(e.type === 'markStart');
+      if ($('bunker').hidden) path(e.code);
+    } else if (e.type === 'character') {
+      if (encoded.normalized[cursor] === ' ') cursor++;
+      caption.textContent = encoded.normalized.slice(0, ++cursor);
+      caption.scrollTop = caption.scrollHeight;
+    } else if (e.type === 'end') {
+      sending = false;
+      controls();
+      tell('Playback complete.');
+    }
+  }
+  $('play').onclick = () => {
+    if ($('play').disabled || document.hidden) return;
+    stop();
+    invalidateCopy();
+    played = sending = true;
+    cursor = 0;
+    caption.textContent = '';
+    tell('Playing…');
+    controls();
+    player.play(encoded.words);
+    $($('bunker').hidden ? 'studio' : 'scene').scrollIntoView({ block: 'start' });
+  };
+  $('stop').onclick = () => { stop(); tell('Stopped.'); };
+  function view(bunker) {
+    stop();
+    invalidateCopy();
+    caption.textContent = '';
+    document.body.dataset.view = bunker ? 'bunker' : 'simple';
+    $('bunker').hidden = $('back').hidden = !bunker;
+    $('studio').hidden = $('editor').hidden = $('clear').hidden = bunker;
+    $('filter').hidden = bunker || !tree;
+    $('send').hidden = bunker;
+    controls();
+    $(bunker ? 'play' : 'message').focus();
+    tell('');
+  }
+  $('send').onclick = () => { if (!$('send').disabled) view(true); };
+  $('back').onclick = () => view(false);
+  function audioSettings() {
+    invalidateCopy();
+    hand.setMuted(muted);
+    player.setMuted(muted);
+    player.setSpeed(Number(speed.value));
+    $('mute').setAttribute('aria-pressed', String(muted));
+    $('mute').textContent = muted ? 'Unmute' : 'Mute';
+  }
+  speed.onchange = audioSettings;
+  $('mute').onclick = () => { muted = !muted; audioSettings(); };
+  message.oninput = () => { stop(); gap = false; refresh(); };
+  $('clear').onclick = () => {
+    message.value = '';
+    message.oninput();
+    filter('all');
+    key.focus({ preventScroll: true });
+  };
+
+  async function copy(share) {
+    if (!ready) return;
+    const local = share && location.protocol === 'file:';
+    const out = $(share ? 'link' : 'notation');
+    const request = ++revision;
+    if (share) {
+      const hash = MorseShare.encode({ text: message.value, speed: Number(speed.value), muted });
+      out.value = local ? hash : location.origin + location.pathname + hash;
+      out.hidden = false;
+    }
+    const value = out.value;
+    const current = () => revision === request && out.value === value;
+    const note = local ? 'Local preview. Append this fragment to another copy of the page.' : '';
+    try {
+      await navigator.clipboard.writeText(value);
+      if (current()) tell(note || (share ? 'Link copied.' : 'Morse copied.'));
+    } catch {
+      if (!current()) return;
+      out.focus();
+      out.select();
+      tell('Use Copy on the selection. ' + note);
+    }
+  }
+  $('copy').onclick = () => copy(false);
+  $('share').onclick = () => copy(true);
+  function restore({initial = false} = {}) {
+    stop();
+    hand.clearReplay();
+    player.clearReplay();
+    gap = false;
+    const hash = location.hash;
+    const value = MorseShare.decode(hash);
+    // Only the initial load without a link may keep an existing editor draft.
+    if (!initial || hash) message.value = value?.text ?? '';
+    if (value) {
+      speed.value = String(value.speed);
+      muted = value.muted;
+    }
+    audioSettings();
+    refresh();
+    if (!initial) view(false);
+    if (!value && hash) tell('Invalid shared link. Enter a message or request a new link.');
+  }
+  window.addEventListener('hashchange', () => restore());
+  for (const [id, file] of [['room', 'room'], ['up', 'key-up'], ['down', 'key-down']]) {
+    const image = $(id);
+    image.onload = () => { image.hidden = false; };
+    image.src = 'assets/war-bunker/' + file + '.webp';
+  }
+  restore({initial: true});
+})();

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>Dots and Dashes</title>
+  <link rel="stylesheet" href="styles/app.css">
+  <link rel="stylesheet" href="styles/tree.css">
+</head>
+<body data-view="simple">
+<main>
+  <section id="studio" aria-label="Morse input">
+    <header>
+      <h1>Dots and Dashes</h1>
+      <div id="filter" role="group" aria-label="Tree category" hidden>
+        <button id="all" aria-pressed="true">All</button>
+        <button id="letters" aria-pressed="false">Letters</button>
+        <button id="figures" aria-pressed="false">Figures</button>
+        <button id="signs" aria-pressed="false">Punctuation &amp; signs</button>
+      </div>
+    </header>
+    <div id="tree" aria-label="Morse decision tree" role="group"></div>
+    <div id="keys">
+      <button id="key" aria-keyshortcuts="Space" aria-describedby="tip">Press</button>
+      <span id="tip" hidden>Short for dot, long for dash. Space also works outside the editor.</span>
+      <div id="signal" class="row">
+        <output id="path"></output><span id="meaning"></span>
+        <button id="add" hidden></button><button id="alt" hidden></button>
+      </div>
+    </div>
+  </section>
+  <section id="editor" aria-label="Message and translation">
+    <div class="row">
+      <textarea id="message" rows="1" aria-label="Message" placeholder="Message" spellcheck="false" autocomplete="off" aria-describedby="validation"></textarea>
+      <button id="clear" disabled>Clear</button>
+    </div>
+    <p id="validation" role="status"></p>
+    <div class="row">
+      <textarea id="notation" rows="1" aria-label="Morse notation" placeholder="Morse" readonly></textarea>
+      <button id="copy" disabled>Copy Morse</button>
+    </div>
+  </section>
+  <section id="bunker" aria-label="War Bunker" hidden>
+    <div id="scene">
+      <strong>War Bunker</strong>
+      <img id="room" alt="Operator at a field radio" hidden>
+      <div id="hand" data-down="false" aria-hidden="true">
+        <span>KEY</span><img id="up" alt="" hidden><img id="down" alt="" hidden>
+      </div>
+      <output id="caption" aria-live="polite" aria-label="Completed letters"></output>
+    </div>
+  </section>
+  <section id="transport" aria-label="Playback and sharing">
+    <div class="row">
+      <button id="play" disabled>Play</button>
+      <button id="stop" disabled>Stop</button>
+      <select id="speed" aria-label="Playback speed">
+        <option value="0.25">Speed 0.25×</option>
+        <option value="0.5">Speed 0.5×</option>
+        <option value="1" selected>Speed 1×</option>
+      </select>
+      <button id="mute" aria-pressed="false">Mute</button>
+      <button id="share" disabled title="Anyone with the link can read the message." aria-describedby="privacy">Share Link</button>
+      <button id="send" disabled>Send it, Sparks!</button>
+      <button id="back" hidden>Back to editor</button>
+    </div>
+    <span id="status" role="status"></span>
+    <input id="link" aria-label="Share link" readonly hidden>
+    <p id="privacy">Anyone with the link can read the message.</p>
+  </section>
+</main>
+<script src="scripts/morse.js"></script>
+<script src="scripts/timing.js"></script>
+<script src="scripts/interaction.js"></script>
+<script src="scripts/share.js"></script>
+<script src="scripts/tree.js"></script>
+<script src="scripts/app.js"></script>
+</body>
+</html>

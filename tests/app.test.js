@@ -1,0 +1,480 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const read = name => require('node:fs').readFileSync(require('node:path').join(__dirname, '..', name), 'utf8');
+const html = read('index.html');
+
+function page(hash = '', protocol = 'https:', prefill = '', renderTree = false) {
+  const controllers = [];
+  let time = 0, tree, sounds = 0;
+  const timers = new Map(), ids = {}, copied = [], traces = [], filters = [];
+  function target() {
+    const listeners = {};
+    return {
+      dataset: {}, classList: { toggle() {} }, value: '', disabled: false, hidden: false, textContent: '',
+      addEventListener(k, fn) { (listeners[k] ??= []).push(fn); },
+      fire(k, e = {}) { for (const f of listeners[k] || []) f(e); },
+      setAttribute(k, v) { this[k] = v; },
+      focus() {}, select() { this.selected = true; }, scrollIntoView() {},
+      set innerHTML(v) { throw Error('Unexpected HTML write'); }
+    };
+  }
+  for (const [tag, id] of html.matchAll(/<[^>]+ id="([^"]+)"[^>]*>/g)) {
+    assert.ok(!ids[id]);
+    ids[id] = target();
+    ids[id].hidden = tag.includes(' hidden');
+    ids[id].disabled = tag.includes(' disabled');
+  }
+  ids.message.value = prefill;
+  ids.speed.value = '1';
+  const w = target();
+  w.window = w;
+  w.document = Object.assign(target(), {body: target(), getElementById: id => ids[id]});
+  w.location = { hash, protocol, origin: 'https://example.invalid', pathname: '/dots/' };
+  w.navigator = { clipboard: { async writeText(s) { copied.push(s); } } };
+  w.performance = { now: () => time };
+  w.setTimeout = (fn, delay) => { timers.set(fn, time + delay); return fn; };
+  w.clearTimeout = fn => timers.delete(fn);
+  w.AudioContext = class { constructor() { sounds++; throw Error('silent fixture'); } };
+  w.MorseTree = { mount(host, opts) {
+    assert.equal(host, ids.tree);
+    tree = opts;
+    return {trace: code => traces.push(code), filter: value => filters.push(value), setSelectionEnabled() {}};
+  }};
+  if (renderTree) installSvg(w, ids);
+  vm.createContext(w, {codeGeneration: {strings: false, wasm: false}});
+  for (const [, file] of html.matchAll(/<script src="([^"]+)"/g)) {
+    if (renderTree || file !== 'scripts/tree.js') vm.runInContext(read(file), w, {filename: file});
+    if (file === 'scripts/interaction.js') {
+      // Keep the real input and playback controllers so we can probe replay.
+      const {create} = w.MorseInteraction;
+      w.MorseInteraction = {create(options) {
+        const controller = create(options);
+        controllers.push(controller);
+        return controller;
+      }};
+    }
+  }
+  function tick(ms) {
+    time += ms;
+    for (const [fn, at] of [...timers]) if (at <= time) { timers.delete(fn); fn(); }
+  }
+  function click(id) {
+    assert.ok(!ids[id].disabled && !ids[id].hidden, id);
+    return ids[id].onclick();
+  }
+  function type(s) { ids.message.value = s; ids.message.oninput(); }
+  function tap(ms) {
+    ids.key.onpointerdown({pointerId: 7, button: 0, isPrimary: true, preventDefault() {}});
+    tick(ms);
+    w.fire('pointerup', {pointerId: 7});
+    ids.key.onlostpointercapture({pointerId: 7});
+  }
+  function navigate(hash) { w.location.hash = hash; w.fire('hashchange'); }
+  return {w, ids, tick, click, type, tap, copied, traces, filters, tree, navigate, controllers, sounds: () => sounds};
+}
+
+for (const mode of ['timed', 'tree', 'typed']) {
+  test(mode + ' composes, copies and restores without autoplay', async () => {
+    const p = page();
+    if (mode === 'timed') {
+      p.tap(99); p.tick(100); p.tap(200); p.tick(200);
+    } else if (mode === 'tree') {
+      p.tree.onSelect('.-'); p.tick(499); assert.equal(p.ids.message.value, '');
+      p.tick(1);
+    } else p.type('A');
+    assert.equal(p.ids.message.value, 'A');
+    p.type(p.ids.message.value + ' T');
+    p.ids.speed.value = '0.5'; p.ids.speed.onchange(); p.click('mute');
+    await p.click('copy'); await p.click('share');
+    assert.equal(p.copied[0], '.- / -');
+    const q = page(new URL(p.copied[1]).hash);
+    assert.equal(q.ids.message.value, 'A T');
+    assert.equal(q.ids.notation.value, p.copied[0]);
+    assert.equal(q.ids.speed.value, '0.5');
+    assert.equal(q.ids.mute['aria-pressed'], 'true');
+    assert.equal(q.ids.play.disabled, false);
+    assert.equal(q.sounds(), 0);
+    assert.equal(q.ids.stop.disabled, true);
+  });
+}
+
+test('manual thresholds and words remain independent of playback speed', () => {
+  const p = page();
+  p.ids.speed.value = '0.25'; p.ids.speed.onchange();
+  p.tap(199); p.tick(199); assert.equal(p.ids.message.value, '');
+  p.tick(301); p.tap(200); p.tick(200);
+  assert.equal(p.ids.message.value, 'E T');
+  p.click('letters');
+  assert.deepEqual(p.filters, ['letters']);
+});
+
+test('ambiguous, invalid and operator-only signals never append by accident', () => {
+  const p = page();
+  p.tree.onSelect('-..-'); p.tick(3000);
+  assert.equal(p.ids.message.value, '');
+  p.click('alt'); assert.equal(p.ids.message.value, '×');
+  p.tree.onSelect('-.-'); p.tick(3000); p.click('add');
+  p.tree.onSelect('........'); p.tick(3000);
+  for (let i = 0; i < 6; i++) p.tap(300);
+  p.tick(1000);
+  assert.equal(p.ids.message.value, '×K');
+});
+
+for (const speed of [1, 0.5, 0.25]) {
+  test('caption and hand edges, replay, stop, return at ' + speed, () => {
+    const p = page(), u = 100 / speed;
+    p.type('E T'); p.ids.speed.value = String(speed); p.ids.speed.onchange();
+    p.click('send');
+    assert.ok(p.ids.editor.hidden && p.ids.studio.hidden && !p.ids.bunker.hidden);
+    assert.equal(p.sounds(), 0);
+    p.click('play'); assert.equal(p.ids.hand.dataset.down, 'true');
+    p.tick(u - 1); assert.equal(p.ids.caption.textContent, '');
+    p.tick(1); assert.equal(p.ids.caption.textContent, 'E');
+    assert.equal(p.ids.hand.dataset.down, 'false');
+    p.tick(7 * u); assert.equal(p.ids.hand.dataset.down, 'true');
+    p.tick(3 * u - 1); assert.equal(p.ids.caption.textContent, 'E');
+    p.tick(1); assert.equal(p.ids.caption.textContent, 'E T');
+    assert.equal(p.ids.play.textContent, 'Replay');
+    p.click('play'); p.tick(9 * u); p.click('stop'); p.tick(5000);
+    assert.equal(p.ids.caption.textContent, 'E');
+    assert.equal(p.ids.hand.dataset.down, 'false');
+    p.click('back'); assert.equal(p.ids.message.value, 'E T');
+    assert.equal(p.ids.speed.value, String(speed));
+    p.click('play'); p.tick(8 * u); assert.equal(p.traces.at(-1), '-');
+    p.w.fire('blur'); p.tick(5000); assert.equal(p.ids.stop.disabled, true);
+  });
+}
+
+test('bad fragments, untrusted text and limit violations stay inert', () => {
+  for (const h of ['#dd2.20.A', '#dd1.20.%3Ctag%3E', '#dd1.20.' + 'E'.repeat(251)]) {
+    const p = page(h);
+    assert.match(p.ids.status.textContent, /Invalid/);
+    for (const text of ['A<tag>', 'A\u0000B', 'A'.repeat(251), '💡']) {
+      p.type(text);
+      assert.ok(p.ids.play.disabled && p.ids.send.disabled && p.ids.copy.disabled && p.ids.share.disabled);
+      assert.equal(p.ids.notation.value, '');
+    }
+    assert.equal(p.sounds(), 0);
+  }
+});
+
+test('late clipboard failure cannot replace a new validation warning', async () => {
+  const p = page('', 'file:');
+  p.type('SOS'); await p.click('share');
+  assert.ok(p.copied[0].startsWith('#dd1.'));
+  p.w.navigator.clipboard.writeText = async () => { throw Error('denied'); };
+  const copy = p.click('copy'); p.type('<x>'); await copy;
+  assert.ok(!p.ids.notation.selected);
+  assert.match(p.ids.validation.textContent, /Unsupported/);
+  p.type('A'); await p.click('copy'); assert.equal(p.ids.notation.selected, true);
+});
+
+test('Space key targets, cancellation and fresh playback after edit', () => {
+  const p = page();
+  const space = target => p.w.fire('keydown', {code: 'Space', target, preventDefault() {}});
+  space(p.ids.message);
+  assert.equal(p.sounds(), 0);
+  space(p.ids.key); p.tick(150); p.w.fire('keyup', {code: 'Space'}); p.tick(200);
+  assert.equal(p.ids.message.value, 'E');
+  space(p.ids.key); p.w.fire('blur'); p.w.fire('keyup', {code: 'Space'}); p.tick(800);
+  assert.equal(p.ids.message.value, 'E');
+  p.click('play'); p.click('stop'); p.type('T'); p.click('play');
+  assert.equal(p.traces.at(-1), '-');
+  p.w.fire('keydown', {key: 'Escape'}); p.tick(800);
+  assert.equal(p.ids.caption.textContent, '');
+  assert.equal(p.ids.speed.disabled, false);
+});
+
+test('paired editor actions and transport order in both views', () => {
+  const p = page();
+  const section = id => html.split('<section id="' + id + '"')[1].split('</section>')[0];
+  const controls = id => [...section(id).matchAll(/<(?:textarea|select|button) id="([^"]+)"/g)]
+    .map(([, name]) => name).filter(name => !p.ids[name].hidden);
+  assert.deepEqual(controls('editor'), ['message', 'clear', 'notation', 'copy']);
+  assert.match(section('editor'), /id="notation"[^>]*\breadonly\b/);
+  assert.match(section('transport'), /id="send"[^>]*>Send it, Sparks!<\/button>/);
+  assert.match(section('transport'), /id="speed"[^>]*aria-label="Playback speed"/);
+  const common = ['play', 'stop', 'speed', 'mute', 'share'];
+  assert.deepEqual(controls('transport'), [...common, 'send']);
+  p.type('SOS'); p.click('send');
+  assert.deepEqual(controls('transport'), [...common, 'back']);
+  p.click('back');
+  assert.deepEqual(controls('transport'), [...common, 'send']);
+  assert.equal(p.ids.message.value, 'SOS');
+  assert.equal(p.sounds(), 0);
+});
+
+test('single heading, Press key and handoff become usable with a complete message', () => {
+  const p = page();
+  assert.equal(html.match(/<h[1-6]\b/g).length, 1);
+  assert.match(html, /<h1>Dots and Dashes<\/h1>/);
+  assert.match(html, /id="key"[^>]*>Press<\/button>/);
+  assert.match(html, /id="studio"[^>]*>\s*<header>\s*<h1>Dots and Dashes<\/h1>\s*<div id="filter"/);
+  assert.doesNotMatch(html, /id="(?:dot|dash|undo|fit|less|more|reset|space)"/);
+  assert.equal(p.ids.message.value, '');
+  assert.equal(p.ids.send.disabled, true);
+  p.type('   '); assert.equal(p.ids.send.disabled, true);
+  p.type('S'); assert.equal(p.ids.send.disabled, false);
+  p.tap(90); p.tick(199); assert.equal(p.ids.send.disabled, true);
+  p.tick(1); assert.equal(p.ids.send.disabled, false);
+  p.tree.onSelect('.'); p.tick(99); assert.equal(p.ids.send.disabled, true);
+  p.tick(1); p.click('send');
+  assert.equal(p.ids.message.value, 'SEE');
+  assert.ok(p.ids.filter.hidden && p.ids.clear.hidden && p.ids.send.hidden);
+  p.click('back'); p.click('clear');
+  assert.equal(p.ids.send.disabled, true);
+});
+
+test('Space on the page is timed input without intercepting editing or other controls', () => {
+  const p = page();
+  const press = (target, extra = {}) => {
+    let handled = false;
+    p.w.fire('keydown', {code: 'Space', target, ...extra, preventDefault() { handled = true; }});
+    return handled;
+  };
+  for (const id of ['message','notation','speed','filter','letters','share','link']) {
+    assert.equal(press(p.ids[id]), false);
+  }
+  const body = p.w.document.body;
+  assert.equal(press(body, {altKey: true}), false);
+  assert.equal(press(body, {isComposing: true}), false);
+  assert.equal(press(body), true);
+  p.tick(125); press(body, {repeat: true}); p.tick(100);
+  p.w.fire('keyup', {code: 'Space'}); p.tick(200);
+  assert.equal(p.ids.message.value, 'T');
+  p.ids.key.onclick({detail: 0}); p.tick(200);
+  assert.equal(p.ids.message.value, 'TE');
+  p.click('send'); assert.equal(press(body), false);
+});
+
+test('canceled key, stale preview and view changes do not leak characters', () => {
+  const p = page();
+  p.ids.key.onpointerdown({pointerId: 3, button: 0, isPrimary: true, preventDefault() {}});
+  p.w.fire('pointercancel', {pointerId: 3});
+  p.w.fire('pointerup', {pointerId: 3}); p.tick(500);
+  assert.equal(p.ids.message.value, '');
+  p.tree.onSelect('...'); p.tick(100); p.type('E'); p.tick(1000);
+  assert.equal(p.ids.message.value, 'E');
+  p.click('play'); p.tick(100); p.click('send');
+  assert.equal(p.ids.caption.textContent, '');
+  p.click('play'); p.tick(100);
+  assert.equal(p.ids.caption.textContent, 'E');
+  p.click('back'); p.click('send');
+  assert.equal(p.ids.caption.textContent, '');
+  assert.equal(p.ids.stop.disabled, true);
+});
+
+test('changing the link during playback stops it and restores the new greeting silently', () => {
+  const p = page();
+  p.type('T'); p.click('send'); p.click('play');
+  p.navigate(p.w.MorseShare.encode({text: 'E', speed: 0.5})); p.tick(6000);
+  assert.equal(p.ids.message.value, 'E');
+  assert.equal(p.ids.speed.value, '0.5');
+  assert.ok(p.ids.stop.disabled && p.ids.bunker.hidden);
+  assert.equal(p.ids.hand.dataset.down, 'false');
+  assert.equal(p.sounds(), 1);
+});
+
+test('Clear resets filter, text, selection and pending input without changing playback settings', () => {
+  const p = page();
+  assert.equal(p.tree.pressKey, p.ids.key);
+  assert.equal(p.ids.filter.hidden, false);
+  p.ids.speed.value = '0.25'; p.ids.speed.onchange(); p.click('mute');
+  for (const name of ['letters', 'figures', 'signs']) {
+    p.click(name);
+    assert.equal(p.filters.at(-1), name);
+    assert.equal(p.ids[name]['aria-pressed'], 'true');
+    assert.equal(p.ids.all['aria-pressed'], 'false');
+    p.click('clear');
+    assert.equal(p.ids.all['aria-pressed'], 'true');
+    assert.equal(p.filters.at(-1), 'all');
+  }
+  p.type('A'); p.tree.onSelect('-..-'); p.tick(1500);
+  assert.ok(!p.ids.add.hidden && !p.ids.alt.hidden);
+  p.click('clear');
+  assert.ok(p.ids.add.hidden && p.ids.alt.hidden && !p.ids.key.disabled);
+  p.tap(80); p.click('clear'); p.tick(600);
+  p.tree.onSelect('...'); p.tick(80); p.click('clear'); p.tick(800);
+  assert.equal(p.ids.message.value, '');
+  assert.equal(p.ids.notation.value, '');
+  assert.equal(p.traces.at(-1), '');
+  assert.ok(p.ids.send.disabled && p.ids.clear.disabled);
+  assert.equal(p.ids.speed.value, '0.25');
+  assert.equal(p.ids.mute['aria-pressed'], 'true');
+});
+
+test('only Press accepts pointer timing and subsequent pointer clicks cannot duplicate it', () => {
+  const p = page();
+  for (const id of ['tree','studio','all','letters','message','editor']) {
+    const other = p.ids[id];
+    const e = {pointerId: 7, target: other, button: 0, isPrimary: true, preventDefault() { assert.fail(); }};
+    other.onpointerdown?.(e); other.fire('pointerdown', e);
+    p.w.document.fire('pointerdown', e); p.w.fire('pointerdown', e);
+    p.tick(250); p.w.fire('pointerup', e); p.tick(510);
+  }
+  for (const code of ['', 'invalid', '......']) p.tree.onSelect(code);
+  assert.equal(p.sounds(), 0);
+  assert.equal(p.ids.message.value, '');
+  p.tap(100);
+  p.ids.key.onclick({detail: 1, pointerType: 'mouse'});
+  p.ids.key.onclick({detail: 0, pointerType: 'touch'});
+  p.tick(200);
+  assert.equal(p.ids.message.value, 'E');
+  assert.equal(p.sounds(), 1);
+});
+
+test('typed text, timed key and character selection compose one editable message', () => {
+  const p = page();
+  p.type('S'); p.tap(250); p.tick(90); p.tap(250); p.tick(90); p.tap(250); p.tick(220);
+  p.tree.onSelect('...'); p.tick(500);
+  assert.equal(p.ids.message.value, 'SOS');
+  assert.equal(p.ids.notation.value, '... --- ...');
+  p.type('SO'); p.click('send'); p.click('back');
+  assert.equal(p.ids.message.value, 'SO');
+});
+
+for (const view of ['simple', 'bunker']) {
+  test(view + ' link changes clear both replays and pending playback before restoring', () => {
+    for (const hash of ['#dd1.20.%ZZ', '#dd2.20.SOS', '', '#dd1.11.A']) {
+      const p = page('#dd1.20.E%20T'), {ids} = p;
+      p.tree.onSelect('.'); p.tick(100); // Prime the input controller replay.
+      if (view === 'bunker') p.click('send');
+      p.click('play'); p.tick(825);
+      assert.equal(ids.caption.textContent, 'E');
+      assert.equal(ids.hand.dataset.down, 'true');
+      const sounds = p.sounds();
+      p.navigate(hash); p.tick(10000);
+      const valid = hash === '#dd1.11.A';
+      assert.equal(ids.message.value, valid ? 'A' : '');
+      assert.equal(ids.notation.value, valid ? '.-' : '');
+      assert.equal(ids.status.textContent.includes('Invalid'), !!hash && !valid);
+      assert.ok(ids.bunker.hidden && !ids.editor.hidden && !ids.studio.hidden);
+      assert.equal(ids.hand.dataset.down, 'false');
+      assert.equal(ids.play.textContent, 'Play');
+      assert.equal(p.traces.at(-1), '');
+      for (const id of ['path', 'meaning', 'caption']) assert.equal(ids[id].textContent, '');
+      for (const id of ['play', 'copy', 'share', 'send']) assert.equal(ids[id].disabled, !valid);
+      assert.ok(ids.stop.disabled && !ids.speed.disabled);
+      assert.equal(p.controllers.length, 2);
+      for (const controller of p.controllers) assert.equal(controller.replay(), false);
+      assert.equal(p.sounds(), sounds);
+    }
+  });
+}
+
+test('initial hashless text survives, but history navigation uses only the current link', async () => {
+  const p = page('', 'https:', 'SOS'), {ids} = p;
+  assert.equal(ids.message.value, 'SOS');
+  assert.equal(ids.notation.value, '... --- ...');
+  assert.equal(page('#bad', 'https:', 'SOS').ids.message.value, '');
+  const valid = '#dd1.20.A';
+  p.navigate(valid);
+  p.w.navigator.clipboard.writeText = async () => { throw Error('denied'); };
+  const copy = p.click('share');
+  assert.ok(ids.link.value.endsWith(valid));
+  p.navigate('#bad');
+  await copy;
+  assert.ok(ids.link.hidden && !ids.link.value && !ids.link.selected);
+  assert.match(ids.status.textContent, /Invalid/);
+  for (const hash of [valid, '', valid, '#bad']) {
+    p.navigate(hash);
+    assert.equal(ids.message.value, hash === valid ? 'A' : '');
+    assert.equal(ids.play.disabled, hash !== valid);
+    assert.equal(ids.stop.disabled, true);
+  }
+  assert.equal(p.sounds(), 0);
+});
+
+test('pending manual marks, node previews and ambiguous choices cannot cross links', () => {
+  const p = page('#dd1.20.T');
+  p.tap(70); p.navigate(''); p.tick(600);
+  assert.equal(p.ids.message.value, '');
+  p.tree.onSelect('...'); p.tick(50); p.navigate('#dd1.20.A'); p.tick(1000);
+  assert.equal(p.ids.message.value, 'A');
+  p.tree.onSelect('-..-'); p.tick(1500);
+  assert.ok(!p.ids.alt.hidden);
+  p.navigate('#bad');
+  assert.ok(p.ids.alt.hidden && p.ids.add.hidden && !p.ids.key.disabled);
+  p.tap(70); p.tick(200);
+  assert.equal(p.ids.message.value, 'E');
+});
+
+// Run the shipped renderer and app together. Only the browser's DOM is stubbed.
+function installSvg(w, ids) {
+  const doc = w.document;
+  const element = () => ({
+    style: {setProperty() {}}, children: [],
+    classList: {toggle(name, on) { this[name] = on; }, remove() {}},
+    get lastChild() { return this.children.at(-1); },
+    append(child) { this.children.push(child); child.remove = () => this.children.pop(); },
+    setAttribute(name, value) { this[name] = String(value); },
+    focus() { doc.activeElement = this; }
+  });
+  const svg = element(), lines = element(), nodes = element();
+  svg.querySelector = selector => ({'.lines': lines, '.nodes': nodes})[selector];
+  ids.tree.nodes = nodes.children;
+  ids.tree.ownerDocument = doc;
+  ids.tree.closest = selector => selector === 'main' ? ids.studio : null;
+  ids.key.style = {};
+  ids.studio.style = element().style;
+  ids.tree.clientWidth = ids.tree.scrollWidth = 1440;
+  ids.tree.clientHeight = ids.tree.scrollHeight = 640;
+  ids.tree.append = ids.key.before = () => {};
+  doc.defaultView = w;
+  doc.createComment = doc.createElementNS = element;
+  doc.createElement = () => ({
+    style: element().style, prepend() {},
+    querySelector() { return svg; }
+  });
+  w.matchMedia = () => ({matches: true, addEventListener() {}});
+  w.ResizeObserver = class { observe() {} };
+}
+
+test('an unresolved X stays selected until confirmation or cancellation', () => {
+  const p = page('', 'https:', '', true), {ids} = p;
+  const node = code => ids.tree.nodes.find(g => g['data-code'] === code);
+  const x = node('-..-'), e = node('.');
+  x.onclick();
+  assert.ok(node('-').classList.chosen); // First mark of the audition.
+  p.tick(1200);
+  assert.ok(!ids.add.hidden && !ids.alt.hidden);
+  e.onclick();
+  assert.ok(x.classList.chosen && !e.classList.chosen);
+  assert.equal(p.w.document.activeElement, x);
+  assert.equal(ids.path.textContent, '-..-');
+  assert.equal(e.tabindex, '-1');
+  e.onkeydown({key: 'Enter', preventDefault() {}});
+  x.onkeydown({key: 'ArrowDown', preventDefault() {}});
+  assert.ok(x.classList.chosen);
+  p.click('add');
+  assert.equal(ids.message.value, 'X');
+  assert.equal(e.tabindex, '0');
+  e.onclick(); p.tick(100);
+  assert.equal(ids.message.value, 'XE');
+  x.onclick(); p.tick(1200); p.click('stop');
+  e.onkeydown({key: ' ', preventDefault() {}}); p.tick(100);
+  assert.equal(ids.message.value, 'XEE');
+  e.onkeydown({key: 'ArrowRight', preventDefault() {}});
+  assert.ok(node('.-').classList.chosen); // Idle exploration still works.
+});
+
+test('node activation cannot replace an audition, playback or manual path', () => {
+  const p = page('', 'https:', '', true), {ids} = p;
+  const node = code => ids.tree.nodes.find(g => g['data-code'] === code);
+  const e = node('.'), t = node('-');
+  t.onclick(); e.onclick();
+  assert.ok(t.classList.chosen);
+  p.tick(300); p.click('play'); e.onclick();
+  assert.ok(t.classList.chosen);
+  p.tick(300); p.tap(80); t.onclick();
+  assert.ok(e.classList.chosen && !ids.key.disabled);
+  p.tick(80); p.tap(250); p.tick(200);
+  assert.equal(ids.message.value, 'TA');
+  assert.ok(node('.-').classList.chosen);
+  p.click('send'); e.onclick();
+  assert.ok(!e.classList.chosen);
+  p.click('back'); e.onclick(); p.tick(100);
+  assert.equal(ids.message.value, 'TAE');
+});
