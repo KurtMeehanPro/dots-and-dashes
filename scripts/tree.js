@@ -184,7 +184,10 @@ function mount(container,{onSelect,pressKey:key}={}){
   }
   function paint(p,entries){
     if(p.shown===entries) return;
+    const previous=p.shown;
     p.shown=entries;
+    // A compact layout often keeps exactly the same glyph and spoken label.
+    if(desktop&&previous?.length===entries.length&&previous.every((e,i)=>e===entries[i])) return;
     const {g,ring,code:c}=p;
     while(g.lastChild!==ring) g.lastChild.remove();
     const spoken=[...c].map(s=>s==='.'?'dot':'dash').join(' ');
@@ -380,6 +383,8 @@ function mount(container,{onSelect,pressKey:key}={}){
     const mix=(a,b)=>a+(b-a)*t;
     const layout=layouts[i];
     const ghost=1-smooth(ms/cue);
+    // During the stationary cue only the highlight and opacity change.
+    const held=desktop&&t===0&&viewport?.overview;
     const mid=4*t*(1-t);
     illuminate(i,glow);
     for(const [c,p] of all){
@@ -387,13 +392,19 @@ function mount(container,{onSelect,pressKey:key}={}){
       p.ax=q?mix(p.x,q.x):p.x;
       p.ay=q?mix(p.y,q.y):p.y;
       if(!c){
-        movingFrame(layouts[0],layout,cap,mix,t===0);
+        if(!held) movingFrame(layouts[0],layout,cap,mix,t===0);
+        continue;
+      }
+      // Once a branch has faded, its descendants are also absent. Leave its
+      // SVG geometry alone until the fade reverses or another route needs it.
+      if(desktop&&!q&&t>0){
+        p.g.style.opacity=p.edge.style.opacity=0;
         continue;
       }
       const parent=all.get(c.slice(0,-1)),hit=q&&q.labels.length;
       // Leave the rotating figure arms clear of the badge during travel.
       const f=mix(p.f,q?.f??p.f)-(i===2&&hit ? .07*mid : 0);
-      movingPoint(p,parent,f,t*(q?.bend||0),1-.20*mid);
+      if(!held) movingPoint(p,parent,f,t*(q?.bend||0),1-.20*mid);
       paint(p,!ghost&&q?q.labels:p.labels);
       p.g.classList.toggle('halo',!!hit&&glow>.001);
       p.g.style.opacity=hit?1:ghost;
@@ -490,7 +501,7 @@ function mount(container,{onSelect,pressKey:key}={}){
   function settle(){
     if(request) view.cancelAnimationFrame(request);
     request=0;
-    source=null;
+    source=viewport=null;
     if(clearance){
       stage.style.marginBottom='';
       remaining=clearance=0;

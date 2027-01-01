@@ -58,6 +58,17 @@ body[data-view=simple] main:has(.tree-stage) {
 }
 .tree-stage #key:not([data-down=true]) { background: #153547 }
 
+/* Keep the paper still as the drawing changes scale. A tinted ring avoids
+   rasterizing a blurred shadow for each of the 27 incoming letters. */
+@media (min-width: 741px) and (min-height: 541px), (min-width: 1101px) {
+  .tree-stage {
+    background: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAYAAACM/rhtAAAAS0lEQVR42u3TuwkAIBBEwSvS/lORA1vwAxYhOsHLB5aN2lvcXAACAgICAgICAgL+AiyrPJUbgRs2Tgn44sReDAgICAgICAgI+B9wArxcMSS1IzLBAAAAAElFTkSuQmCC") center top / 20px 20px;
+  }
+  .tree-stage svg > rect { display: none }
+  .tree-stage .halo { filter: none }
+  .tree-stage .halo .ring { fill: var(--glow); fill-opacity: .25; stroke-width: 5 }
+}
+
 /* The tree fits its stage. Let vertical swipes reach the editor and controls. */
 @media (max-width: 740px), (max-width: 1100px) and (max-height: 540px) {
   #tree:has(.tree-stage) {
