@@ -66,6 +66,7 @@ body[data-view=simple] { --transport-columns: 7 }
 #status:not(:empty) { margin-top: var(--gap) }
 #link { width: 100%; margin-top: .75rem }
 #link[hidden] + #privacy { display: none }
+:root:has(body[data-view=bunker]) { background: #121918 }
 body[data-view=bunker] { background: #121918; color: #fff6dd; max-width: 1400px }
 [data-view=bunker] #transport + p { display: none }
 [data-view=bunker] #transport { color: #142f40; padding: 1rem; background: #f6f5ee; border-radius: 12px }
@@ -116,7 +117,6 @@ body[data-view=bunker] { background: #121918; color: #fff6dd; max-width: 1400px 
 /* Mobile Sparks only. Center the stage and controls between two flexible
    rows. The disclosure gets first use of the lower row on short screens. */
 @media (max-width: 740px), (max-width: 960px) and (max-height: 540px) {
-  :root:has(body[data-view=bunker]) { background: #121918 }
   body[data-view=bunker] {
     padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
   }

@@ -45,7 +45,8 @@ function page(hash = '', protocol = 'https:', prefill = '', renderTree = false, 
   if (renderTree) installSvg(w, ids);
   configure?.(w);
   vm.createContext(w, {codeGeneration: {strings: false, wasm: false}});
-  for (const [, file] of html.matchAll(/<script src="([^"]+)"/g)) {
+  for (const [, src] of html.matchAll(/<script src="([^"]+)"/g)) {
+    const file = src.split("?")[0];
     if (renderTree || file !== 'scripts/tree.js') vm.runInContext(read(file), w, {filename: file});
     if (file === 'scripts/interaction.js') {
       // Keep the real input and playback controllers so we can probe replay.
