@@ -111,3 +111,71 @@ body[data-view=bunker] { background: #121918; color: #fff6dd; max-width: 1400px 
   #hand { width: 38% }
   #caption { width: 54% }
 }
+
+/* Mobile Sparks only. Center the stage and controls between two flexible
+   rows. The disclosure gets first use of the lower row on short screens. */
+@media (max-width: 740px), (max-width: 960px) and (max-height: 540px) {
+  :root:has(body[data-view=bunker]) { background: #121918 }
+  body[data-view=bunker] {
+    padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+  }
+  [data-view=bunker] main {
+    --top: env(safe-area-inset-top, 0px);
+    --bottom: env(safe-area-inset-bottom, 0px);
+    height: 100vh;
+    height: 100dvh;
+    grid-template-rows: var(--top) 1fr max-content max-content 1fr var(--bottom);
+    gap: min(8px, 2.5dvh);
+  }
+  [data-view=bunker] #bunker { grid-row: 3 }
+  [data-view=bunker] #scene { min-height: min(15rem, 38dvh); scroll-margin-top: calc(var(--top) + 16px) }
+  [data-view=bunker] #transport {
+    grid-row: 4;
+    position: static;
+    padding: 0;
+    background: transparent;
+  }
+  [data-view=bunker] #transport .row {
+    padding: 8px;
+    border-radius: 12px;
+    background: #202c2b;
+    border: 1px solid #384743;
+  }
+  [data-view=bunker] #status { color: #a4e5d9; min-height: 1.45em; margin-top: 4px }
+  [data-view=bunker] #privacy { color: #d2e3df }
+  [data-view=bunker] main > p {
+    grid-row: 5;
+    align-self: end;
+    margin: 0;
+    text-align: center;
+    text-wrap: balance;
+    line-height: 1.3;
+    color: #afc1bb;
+  }
+}
+@media (max-width: 479px) and (max-height: 500px) {
+  [data-view=bunker] main { gap: 6px }
+  [data-view=bunker] #bunker {
+    justify-self: center;
+    width: 100%;
+    max-width: max(16rem, (100dvh - 16.5rem) * 16 / 9);
+  }
+  [data-view=bunker] #scene { aspect-ratio: 16 / 9; min-height: 0 }
+  [data-view=bunker] #transport .row { --control-height: 44px; padding: 4px; gap: 4px }
+}
+@media (min-width: 480px) and (max-width: 740px) and (orientation: landscape),
+       (min-width: 741px) and (max-width: 960px) and (max-height: 540px) {
+  [data-view=bunker] main {
+    --frame: max(12rem, (100dvh - var(--top) - var(--bottom) - 5rem) * 16 / 9);
+    grid-template-columns: minmax(0, var(--frame)) clamp(16rem, 34vw, 19rem);
+    grid-template-rows: var(--top) 1fr max-content 1fr var(--bottom);
+    justify-content: center;
+    align-items: center;
+  }
+  [data-view=bunker] #scene { aspect-ratio: 16 / 9; min-height: 0; max-height: none }
+  [data-view=bunker] #transport { grid-area: 3 / 2 }
+  [data-view=bunker] #transport .row { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  [data-view=bunker] #transport :is(button, select) { font-size: .875rem; padding-inline: 2px }
+  [data-view=bunker] #transport #speed { padding-right: 1rem; background-position: right .25rem center }
+  [data-view=bunker] main > p { grid-area: 4 / 1 / auto / -1 }
+}
