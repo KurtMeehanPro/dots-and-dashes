@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const read = name => require('node:fs').readFileSync(require('node:path').join(__dirname, '..', name), 'utf8');
 const html = read('index.html');
 
-function page(hash = '', protocol = 'https:', prefill = '', renderTree = false) {
+function page(hash = '', protocol = 'https:', prefill = '', renderTree = false, configure) {
   const controllers = [];
   let time = 0, tree, sounds = 0;
   const timers = new Map(), ids = {}, copied = [], traces = [], filters = [];
@@ -43,6 +43,7 @@ function page(hash = '', protocol = 'https:', prefill = '', renderTree = false) 
     return {trace: code => traces.push(code), filter: value => filters.push(value), setSelectionEnabled() {}};
   }};
   if (renderTree) installSvg(w, ids);
+  configure?.(w);
   vm.createContext(w, {codeGeneration: {strings: false, wasm: false}});
   for (const [, file] of html.matchAll(/<script src="([^"]+)"/g)) {
     if (renderTree || file !== 'scripts/tree.js') vm.runInContext(read(file), w, {filename: file});
@@ -478,3 +479,127 @@ test('node activation cannot replace an audition, playback or manual path', () =
   p.click('back'); e.onclick(); p.tick(100);
   assert.equal(ids.message.value, 'TAE');
 });
+
+// The real page scripts run in a browser-shaped VM. fetch is always a local recorder.
+const published = 'https://kurtmeehanpro.github.io';
+const endpoint = 'https://km-analytics.kurt-meehan-pro.workers.dev/project-event';
+function measured({origin = published, pathname = '/dots-and-dashes/', hash = '', failure} = {}) {
+  const calls = [], forbidden = [];
+  const p = page(hash, 'https:', '', false, w => {
+    Object.assign(w.location, {origin, pathname, search: '?should-not-leave-the-page'});
+    for (const [owner, field] of [[w.document,'cookie'], [w,'localStorage'], [w,'sessionStorage'],
+      [w,'indexedDB'], [w.navigator,'sendBeacon'], [w,'XMLHttpRequest']]) {
+      const deny = () => { forbidden.push(field); throw Error(field); };
+      Object.defineProperty(owner, field, {get: deny, set: deny});
+    }
+    w.fetch = (url, options) => {
+      calls.push({url, options});
+      if (failure === 'throw') throw Error('offline');
+      if (failure === 'reject') return Promise.reject(Error('offline'));
+      return Promise.resolve({});
+    };
+  });
+  p.check = (...events) => {
+    assert.deepEqual(forbidden, []);
+    assert.deepEqual(JSON.parse(JSON.stringify(calls)), events.map(event => ({
+      url: endpoint, options: {
+        method: 'POST', headers: {'Content-Type': 'text/plain;charset=UTF-8'},
+        body: JSON.stringify({project:'dots_and_dashes', page:'app', event}),
+        credentials:'omit', referrerPolicy:'no-referrer', keepalive:true
+      }
+    })));
+  };
+  p.show = (persisted = false) => p.w.fire('pageshow', {isTrusted:true, persisted});
+  p.hide = () => p.w.fire('pagehide', {isTrusted:true, persisted:true});
+  p.play = (overrides = {}) => p.ids.play.onclick({
+    type:'click', isTrusted:true, currentTarget:p.ids.play, ...overrides
+  });
+  return p;
+}
+
+test('CSP permits only the project endpoint for connections and suppresses referrers', () => {
+  const policy = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
+  assert.deepEqual(policy.split(';').map(v=>v.trim()).filter(v=>v.startsWith('connect-src')), ['connect-src '+endpoint]);
+  assert.match(policy, /default-src 'none'/);
+  assert.match(html, /name="referrer" content="no-referrer"/);
+});
+
+test('counts only the deployed app paths and real page shows, including history', () => {
+  for (const path of ['/dots-and-dashes/', '/dots-and-dashes/index.html']) {
+    const p = measured({pathname:path});
+    p.w.fire('pageshow', {isTrusted:false});
+    p.check();
+    p.show(); p.hide(); p.show(true);
+    p.check('page_view', 'page_view');
+  }
+  for (const input of [{origin:'null'}, {origin:'http://localhost:8000'}, {origin:published+'.invalid'},
+    {origin:published.replace('https:', 'http:')}, {pathname:'/'}, {pathname:'/dots-and-dashes/preview.html'},
+    {pathname:'/dots-and-dashes/other/'}, {pathname:'/other/dots-and-dashes/'}]) {
+    const p = measured(input);
+    p.show(); p.type('E'); p.play(); p.tick(500); p.check();
+  }
+});
+
+test('shares, keying, tree previews, filters, copy and entering Sparks never report a play', async () => {
+  const p = measured({hash:'#dd1.20.PRIVATE%20SAMPLE'});
+  p.show();
+  assert.equal(p.ids.message.value, 'PRIVATE SAMPLE');
+  p.tap(70); p.tick(900);
+  p.tree.onSelect('.-'); p.tick(1000);
+  p.click('letters'); p.type('SECRET');
+  await p.click('share'); await p.click('copy');
+  p.click('send'); p.click('back'); p.navigate('#dd1.21.ALL%20CLEAR');
+  p.check('page_view');
+  p.play({detail:0}); // Muted keyboard activation still starts the message.
+  p.check('page_view', 'playback_start');
+});
+
+test('ignore disabled, hidden, programmatic, prevented and failed playback starts', () => {
+  const p = measured();
+  p.show(); p.play();
+  p.type('E'); p.w.document.hidden = true; p.play(); p.w.document.hidden = false;
+  for (const options of [{isTrusted:false}, {defaultPrevented:true}, {currentTarget:p.ids.send}]) {
+    p.play(options); p.tick(500);
+  }
+  p.click('play'); p.tick(500);
+  const player = p.controllers[1], play = player.play;
+  player.play = () => false;
+  p.play(); p.check('page_view');
+  player.play = play;
+  p.click('stop'); p.play();
+  p.check('page_view', 'playback_start');
+});
+
+test('count each accepted Play or Replay in either view, including before initial pageshow', () => {
+  const p = measured();
+  p.type('E'); p.play(); p.play(); // Second activation while busy cannot start a new message.
+  p.tick(500); p.show();
+  p.check('playback_start', 'page_view');
+  p.play(); p.tick(500);
+  p.navigate('#dd1.20.T'); p.click('send'); p.play(); p.tick(1000);
+  p.check('playback_start', 'page_view', 'playback_start', 'playback_start');
+  p.hide(); p.show(true);
+  p.check('playback_start', 'page_view', 'playback_start', 'playback_start', 'page_view');
+  p.play(); p.click('stop'); p.click('back'); p.play();
+  p.check('playback_start', 'page_view', 'playback_start', 'playback_start', 'page_view',
+    'playback_start', 'playback_start');
+});
+
+test('no duplicate count on controller replay or scripted page restoration', () => {
+  const p = measured();
+  p.show(); p.type('E'); p.play(); p.tick(500);
+  p.controllers[1].replay(); p.tick(500);
+  p.w.fire('pageshow', {isTrusted:false, persisted:true});
+  p.check('page_view', 'playback_start');
+});
+
+for (const failure of ['throw','reject']) {
+  test('delivery failure does not interrupt or retry playback: '+failure, async () => {
+    const p = measured({failure});
+    p.show(); p.type('T'); p.click('send'); p.play(); p.tick(1000);
+    assert.equal(p.ids.caption.textContent, 'T');
+    p.play(); p.tick(1000);
+    await Promise.resolve();
+    p.check('page_view','playback_start','playback_start');
+  });
+}

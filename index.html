@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://km-analytics.kurt-meehan-pro.workers.dev/project-event; base-uri 'none'; form-action 'none'">
   <title>Dots and Dashes</title>
   <link rel="stylesheet" href="styles/app.css">
   <link rel="stylesheet" href="styles/tree.css">
@@ -70,6 +70,7 @@
     <input id="link" aria-label="Share link" readonly hidden>
     <p id="privacy">Anyone with the link can read the message.</p>
   </section>
+  <p>We count page views and message playback starts. Analytics sends no message content, links, cookies or identifiers.</p>
 </main>
 <script src="scripts/morse.js"></script>
 <script src="scripts/timing.js"></script>
