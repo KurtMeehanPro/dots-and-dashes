@@ -197,12 +197,13 @@ test('paired editor actions and transport order in both views', () => {
   assert.match(section('editor'), /id="notation"[^>]*\breadonly\b/);
   assert.match(section('transport'), /id="send"[^>]*>Send it, Sparks!<\/button>/);
   assert.match(section('transport'), /id="speed"[^>]*aria-label="Playback speed"/);
-  const common = ['play', 'stop', 'speed', 'mute', 'share'];
-  assert.deepEqual(controls('transport'), [...common, 'send']);
+  assert.match(section('transport'), /<button id="spacebar"[^>]*>Spacebar<\/button>/);
+  const common = ['play', 'stop', 'speed', 'mute'];
+  assert.deepEqual(controls('transport'), [...common, 'spacebar', 'share', 'send']);
   p.type('SOS'); p.click('send');
-  assert.deepEqual(controls('transport'), [...common, 'back']);
+  assert.deepEqual(controls('transport'), [...common, 'share', 'back']);
   p.click('back');
-  assert.deepEqual(controls('transport'), [...common, 'send']);
+  assert.deepEqual(controls('transport'), [...common, 'spacebar', 'share', 'send']);
   assert.equal(p.ids.message.value, 'SOS');
   assert.equal(p.sounds(), 0);
 });
@@ -235,7 +236,7 @@ test('Space on the page is timed input without intercepting editing or other con
     p.w.fire('keydown', {code: 'Space', target, ...extra, preventDefault() { handled = true; }});
     return handled;
   };
-  for (const id of ['message','notation','speed','filter','letters','share','link']) {
+  for (const id of ['message','notation','speed','filter','letters','spacebar','share','link']) {
     assert.equal(press(p.ids[id]), false);
   }
   const body = p.w.document.body;
@@ -485,6 +486,85 @@ test('phone layouts fit both axes through all twelve routes and a mid-morph rota
   }
 });
 
+test('tree and Spacebar compose HELLO WORLD, share it and play a seven-unit word gap', async () => {
+  const p = page('', 'https:', '', true), {ids} = p;
+  const select = code => {
+    ids.tree.nodes.find(node => node['data-code'] === code).onclick();
+    assert.ok(ids.spacebar.disabled);
+    p.tick(3000);
+  };
+  for (const code of ['....', '.', '.-..', '.-..', '---']) select(code);
+  const hello = '.... . .-.. .-.. ---';
+  assert.equal(ids.message.value, 'HELLO');
+  await p.click('share');
+  p.click('spacebar');
+  assert.equal(ids.message.value, 'HELLO ');
+  assert.equal(ids.notation.value, hello);
+  assert.ok(ids.spacebar.disabled && ids.link.hidden && !ids.share.disabled && !ids.play.disabled);
+  select('.--');
+  assert.equal(ids.message.value, 'HELLO W');
+  assert.equal(ids.notation.value, hello + ' / .--');
+  for (const code of ['---', '.-.', '.-..', '-..']) select(code);
+  assert.equal(ids.message.value, 'HELLO WORLD');
+  assert.equal(ids.notation.value, hello + ' / .-- --- .-. .-.. -..');
+  await p.click('share');
+  const restored = page(new URL(p.copied.at(-1)).hash);
+  assert.equal(restored.ids.message.value, 'HELLO WORLD');
+  assert.equal(restored.ids.notation.value, ids.notation.value);
+  assert.ok(restored.ids.stop.disabled);
+  p.click('play');
+  // H=7, E=1, L=9, L=9, O=11 and four three-unit letter gaps.
+  p.tick(49 * 100);
+  assert.equal(ids.caption.textContent, 'HELLO');
+  assert.equal(ids.hand.dataset.down, 'false');
+  p.tick(699);
+  assert.equal(ids.hand.dataset.down, 'false');
+  p.tick(1);
+  assert.equal(ids.hand.dataset.down, 'true');
+  p.tick(20000);
+  assert.equal(ids.caption.textContent, 'HELLO WORLD');
+});
+
+test('Spacebar prevents empty, repeated, invalid and over-limit separators without rewriting text', () => {
+  const p = page(), {ids} = p;
+  for (const text of ['', '  ', 'T ', 'T\t', 'T\n', 'T\u00a0', 'X<>', 'E'.repeat(250), 'E'.repeat(251)]) {
+    p.type(text);
+    assert.ok(ids.spacebar.disabled);
+    ids.spacebar.onclick();
+    assert.equal(ids.message.value, text);
+  }
+  p.type('a  b'); p.click('spacebar');
+  assert.equal(ids.message.value, 'a  b ');
+  assert.equal(ids.notation.value, '.- / -...');
+  p.type('E'.repeat(249)); p.click('spacebar');
+  assert.equal(ids.message.value, 'E'.repeat(249) + ' ');
+  assert.ok(ids.spacebar.disabled && !ids.play.disabled);
+  p.click('clear');
+  assert.ok(ids.spacebar.disabled);
+});
+
+test('Spacebar stays locked through pending input, ambiguous choices, playback and Sparks', () => {
+  const p = page(), {ids} = p;
+  p.type('A');
+  ids.key.onpointerdown({pointerId: 3, button: 0, preventDefault() {}});
+  assert.ok(ids.spacebar.disabled);
+  p.tick(75); p.w.fire('pointerup', {pointerId: 3});
+  assert.ok(ids.spacebar.disabled);
+  p.tick(200); p.click('spacebar'); p.tick(500);
+  p.tree.onSelect('-..-'); p.tick(2000);
+  assert.ok(ids.spacebar.disabled && !ids.alt.hidden);
+  p.click('add');
+  assert.equal(ids.message.value, 'AE X');
+  p.click('play');
+  assert.ok(ids.spacebar.disabled);
+  p.click('stop');
+  assert.equal(ids.spacebar.disabled, false);
+  p.click('send');
+  assert.ok(ids.spacebar.hidden && ids.spacebar.disabled);
+  p.click('back');
+  assert.ok(!ids.spacebar.hidden && !ids.spacebar.disabled);
+});
+
 test('an unresolved X stays selected until confirmation or cancellation', () => {
   const p = page('', 'https:', '', true), {ids} = p;
   const node = code => ids.tree.nodes.find(g => g['data-code'] === code);
@@ -589,6 +669,22 @@ test('counts only the deployed app paths and real page shows, including history'
     {pathname:'/dots-and-dashes/other/'}, {pathname:'/other/dots-and-dashes/'}]) {
     const p = measured(input);
     p.show(); p.type('E'); p.play(); p.tick(500); p.check();
+  }
+});
+
+test('keyboard and touch activation insert one space without keying or analytics', () => {
+  for (const activation of [{detail: 0}, {detail: 1, pointerType: 'touch'}]) {
+    const p = measured(), button = p.ids.spacebar;
+    p.show(); p.type('O');
+    const event = {code: 'Space', key: ' ', target: button, preventDefault() { assert.fail('native button'); }};
+    if (!activation.detail) {
+      p.w.fire('keydown', event); p.w.fire('keyup', event);
+    }
+    button.onclick(activation); button.onclick(activation); p.tick(1000);
+    assert.equal(p.ids.message.value, 'O ');
+    assert.equal(p.sounds(), 0);
+    assert.ok(p.ids.stop.disabled);
+    p.check('page_view');
   }
 });
 

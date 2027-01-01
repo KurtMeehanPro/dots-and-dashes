@@ -42,7 +42,8 @@ textarea[aria-invalid=true] { border-color: #ba3722 }
 #editor .row ~ .row { margin-top: var(--gap) }
 #editor textarea { min-height: var(--control-height); field-sizing: content; max-height: 12rem }
 #notation { font: bold 1.05rem/1.45 ui-monospace, monospace; background: #edf5f1; overflow-wrap: anywhere }
-#transport .row { grid-template-columns: repeat(6, minmax(0, var(--control-width))); grid-auto-rows: 1fr; align-items: stretch; justify-content: center }
+body[data-view=simple] { --transport-columns: 7 }
+#transport .row { grid-template-columns: repeat(var(--transport-columns, 6), minmax(0, var(--control-width))); grid-auto-rows: 1fr; align-items: stretch; justify-content: center }
 #editor button, #transport :is(button, select) {
   min-width: 0;
   width: 100%;
@@ -76,6 +77,10 @@ body[data-view=bunker] { background: #121918; color: #fff6dd; max-width: 1400px 
 #hand[data-down=false] #down { visibility: hidden }
 #caption { position: absolute; left: 3%; bottom: 6%; width: 63%; max-height: 68%; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; font-size: clamp(1.15rem, 2.5vw, 2.4rem); font-weight: 700; color: #fff; text-shadow: 0 2px 4px black; background: #0009; border-radius: 6px; padding: .2em .45em }
 #caption:empty { display: none }
+@media (max-width: 68rem) {
+  body[data-view=simple] { --transport-columns: 3 }
+  #send { grid-column: 2 }
+}
 @media (max-width: 58rem) {
   #transport .row { grid-template-columns: repeat(3, minmax(0, var(--control-width))) }
 }
@@ -85,6 +90,7 @@ body[data-view=bunker] { background: #121918; color: #fff6dd; max-width: 1400px 
   #transport #speed { background-position: right .375rem center; background-size: .625rem; padding-inline: .125rem 1.125rem; letter-spacing: -.035em }
 }
 @media (max-width: 24rem) {
+  #send { grid-column: 1 / -1; justify-self: center; max-width: calc((100% - var(--gap)) / 2) }
   #transport .row { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   #editor { --control-width: 7.25rem }
   #transport button { font-size: 1rem }

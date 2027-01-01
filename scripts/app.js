@@ -44,6 +44,8 @@
     $('play').textContent = played ? 'Replay' : 'Play';
     $('stop').disabled = !busy && !incomplete;
     $('copy').disabled = $('share').disabled = $('send').disabled = !ready || busy || incomplete;
+    $('spacebar').disabled = !ready || !canSelectNode() ||
+      message.value.length >= MorseShare.MAX_TEXT || /\s$/.test(message.value);
     speed.disabled = sending;
     $('transport').classList.toggle('playing', sending);
     $('clear').disabled = !message.value && !busy && !incomplete &&
@@ -275,7 +277,7 @@
     $('bunker').hidden = $('back').hidden = !bunker;
     $('studio').hidden = $('editor').hidden = $('clear').hidden = bunker;
     $('filter').hidden = bunker || !tree;
-    $('send').hidden = bunker;
+    $('spacebar').hidden = $('send').hidden = bunker;
     controls();
     $(bunker ? 'play' : 'message').focus();
     tell('');
@@ -292,6 +294,11 @@
   }
   speed.onchange = audioSettings;
   $('mute').onclick = () => { muted = !muted; audioSettings(); };
+  $('spacebar').onclick = () => {
+    if ($('spacebar').disabled || document.hidden) return;
+    canSpace = false; // Ignore any pending word boundary from the last manual mark.
+    if (append(' ')) tell('Space added.');
+  };
   message.oninput = () => { stop(); gap = false; refresh(); };
   $('clear').onclick = () => {
     message.value = '';
