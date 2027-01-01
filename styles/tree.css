@@ -1,0 +1,46 @@
+/* The host supplies the header, category buttons, editor and native key. */
+body[data-view=simple] main:has(.tree-stage) {
+  width: 100%;
+  max-width: calc(var(--tree-cap, 1760px) - 2 * clamp(12px, 2vw, 32px));
+  margin-inline: auto;
+  gap: 10px;
+}
+#studio:has(.tree-stage) {
+  border-color: #cdd5d0;
+}
+#studio:has(.tree-stage) header { gap: 8px; padding: 10px 12px }
+#studio:has(.tree-stage) #filter { gap: 6px }
+#studio:has(.tree-stage) #filter button:not([aria-pressed=true]) { border-color: #cdd5d0 }
+@media (min-width: 741px) {
+  #studio:has(.tree-stage) #filter button {
+    font: 600 14px system-ui;
+    min-height: 0;
+    padding: 10px 13px;
+  }
+}
+#studio:has(.tree-stage) #keys { display: flex; justify-content: center }
+#studio:has(.tree-stage) #keys:has(#path:empty):has(#add[hidden]) { display: none }
+.tree-stage { position: relative; user-select: none; -webkit-user-select: none }
+.tree-stage svg { display: block; width: 100%; height: 100%; font-family: system-ui, sans-serif }
+.tree-stage svg[inert], .tree-stage svg[aria-disabled="true"], .tree-stage .junction { pointer-events: none }
+.tree-stage .lines .backing { fill: #fffefa }
+.tree-stage .node { cursor: pointer; outline: none }
+.tree-stage .node:not(.junction):is(:hover,:focus-visible,.chosen) .ring { stroke: #254ad2; stroke-width: 3 }
+.tree-stage .halo { filter: drop-shadow(0 0 7px var(--glow)) }
+.tree-stage .halo .ring { stroke: var(--glow); stroke-width: 4 }
+.tree-stage #key {
+  position: absolute;
+  z-index: 1;
+  translate: -50% -50%;
+  min-width: 0;
+  width: calc(100 * var(--unit));
+  height: calc(43 * var(--unit));
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  box-shadow: none;
+  font: 700 calc(16 * var(--unit)) system-ui;
+  text-transform: uppercase;
+}
+.tree-stage #key:not([data-down=true]) { background: #153547 }
