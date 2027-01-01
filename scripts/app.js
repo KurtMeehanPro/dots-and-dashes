@@ -8,6 +8,7 @@
   const player = MorseInteraction.create({ onEvent: playbackEvent, tailMs: 500 });
   let muted = false, sending = false, settling = false, played = false, held = null;
   let draft = '', preview = null, pending = false, gap = false, canSpace = false;
+  let queuedSpace = false, valid = true;
   let encoded, ready = false, revision = 0, cursor = 0;
   const categories = ['all', 'letters', 'figures', 'signs'];
   let category = 'all';
@@ -24,8 +25,11 @@
     $('meaning').textContent = !code ? '' : !node ? 'Invalid path' :
       node.labels.map(e => e.label).join(' / ') || 'Continue the path';
   }
+  function canCompose() {
+    return !sending && !pending && held === null && $('bunker').hidden;
+  }
   function canSelectNode() {
-    return !sending && !pending && held === null && !preview && !draft && $('bunker').hidden;
+    return canCompose() && !preview && !draft;
   }
   function controls() {
     const busy = sending || !!preview || held !== null;
@@ -44,8 +48,7 @@
     $('play').textContent = played ? 'Replay' : 'Play';
     $('stop').disabled = !busy && !incomplete;
     $('copy').disabled = $('share').disabled = $('send').disabled = !ready || busy || incomplete;
-    $('spacebar').disabled = !ready || !canSelectNode() ||
-      message.value.length >= MorseShare.MAX_TEXT || /\s$/.test(message.value);
+    $('spacebar').disabled = !canCompose() || !valid || message.value.length >= MorseShare.MAX_TEXT;
     speed.disabled = sending;
     $('transport').classList.toggle('playing', sending);
     $('clear').disabled = !message.value && !busy && !incomplete &&
@@ -70,22 +73,27 @@
       const names = encoded.unsupported.map(c => 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0'));
       error = 'Unsupported characters: ' + names.slice(0, 6).join(', ') + (names.length > 6 ? '…' : '');
     }
-    ready = !error && !!encoded.words.length;
-    message.setAttribute('aria-invalid', String(!!error));
+    valid = !error;
+    ready = valid && !!encoded.words.length;
+    message.setAttribute('aria-invalid', String(!valid));
     $('validation').textContent = error;
     $('notation').value = encoded.notation;
     tell('');
     controls();
   }
   function append(ch) {
+    // A manual word gap precedes this character. A queued Spacebar follows it.
     const value = message.value + (gap && ch !== ' ' && !/\s$/.test(message.value) ? ' ' : '') + ch;
+    const addSpace = queuedSpace && value.length < MorseShare.MAX_TEXT;
+    queuedSpace = false;
     if (value.length > MorseShare.MAX_TEXT) {
       tell('Message full. Edit the text before adding more.');
       return false;
     }
     gap = false;
-    message.value = value;
+    message.value = addSpace ? value + ' ' : value;
     refresh();
+    if (addSpace) tell('Space added.');
     return true;
   }
 
@@ -93,7 +101,7 @@
     if (sending) tell('Stopped.');
     else if (draft || pending || preview) tell('');
     held = preview = null;
-    sending = settling = pending = canSpace = false;
+    sending = settling = pending = canSpace = queuedSpace = false;
     draft = '';
     hand.stop();
     player.stop();
@@ -104,6 +112,7 @@
   function finish(code) {
     const labels = Morse.lookup(code)?.labels || [];
     const text = choices(code);
+    if (!text.length) queuedSpace = false;
     canSpace = false;
     draft = '';
     if (!labels.length) tell('Incomplete or invalid signal. Nothing added.');
@@ -164,6 +173,7 @@
 
   function begin(id) {
     if (held !== null || key.disabled || document.hidden || !$('bunker').hidden) return;
+    queuedSpace = false;
     held = id;
     if (!hand.press()) held = null;
     // press() may first drain an overdue, ambiguous character.
@@ -299,6 +309,12 @@
   $('mute').onclick = () => { muted = !muted; audioSettings(); };
   $('spacebar').onclick = () => {
     if ($('spacebar').disabled || document.hidden) return;
+    if (preview || draft) {
+      queuedSpace = true;
+      tell(draft ? 'Space queued. Choose a label or stop to discard.' : 'Space queued.');
+      return;
+    }
+    if (!ready || /\s$/.test(message.value)) return;
     canSpace = false; // Ignore any pending word boundary from the last manual mark.
     if (append(' ')) tell('Space added.');
   };

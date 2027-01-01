@@ -491,17 +491,19 @@ test('tree and Spacebar compose HELLO WORLD, share it and play a seven-unit word
   const p = page('', 'https:', '', true), {ids} = p;
   const select = code => {
     ids.tree.nodes.find(node => node['data-code'] === code).onclick();
-    assert.ok(ids.spacebar.disabled);
+    assert.ok(!ids.spacebar.disabled);
     p.tick(3000);
   };
-  for (const code of ['....', '.', '.-..', '.-..', '---']) select(code);
+  for (const code of ['....', '.', '.-..', '.-..']) select(code);
   const hello = '.... . .-.. .-.. ---';
-  assert.equal(ids.message.value, 'HELLO');
   await p.click('share');
-  p.click('spacebar');
+  ids.tree.nodes.find(node => node['data-code'] === '---').onclick();
+  p.tick(20); p.click('spacebar'); p.tick(1079);
+  assert.equal(ids.message.value, 'HELL');
+  p.tick(1);
   assert.equal(ids.message.value, 'HELLO ');
   assert.equal(ids.notation.value, hello);
-  assert.ok(ids.spacebar.disabled && ids.link.hidden && !ids.share.disabled && !ids.play.disabled);
+  assert.ok(!ids.spacebar.disabled && ids.link.hidden && !ids.share.disabled && !ids.play.disabled);
   select('.--');
   assert.equal(ids.message.value, 'HELLO W');
   assert.equal(ids.notation.value, hello + ' / .--');
@@ -528,7 +530,12 @@ test('tree and Spacebar compose HELLO WORLD, share it and play a seven-unit word
 
 test('Spacebar prevents empty, repeated, invalid and over-limit separators without rewriting text', () => {
   const p = page(), {ids} = p;
-  for (const text of ['', '  ', 'T ', 'T\t', 'T\n', 'T\u00a0', 'X<>', 'E'.repeat(250), 'E'.repeat(251)]) {
+  for (const text of ['', '  ', 'T ', 'T\t', 'T\n', 'T\u00a0']) {
+    p.type(text);
+    p.click('spacebar'); p.click('spacebar');
+    assert.equal(ids.message.value, text);
+  }
+  for (const text of ['X<>', 'T\u0085', 'E'.repeat(250), 'E'.repeat(251)]) {
     p.type(text);
     assert.ok(ids.spacebar.disabled);
     ids.spacebar.onclick();
@@ -541,10 +548,10 @@ test('Spacebar prevents empty, repeated, invalid and over-limit separators witho
   assert.equal(ids.message.value, 'E'.repeat(249) + ' ');
   assert.ok(ids.spacebar.disabled && !ids.play.disabled);
   p.click('clear');
-  assert.ok(ids.spacebar.disabled);
+  assert.ok(!ids.spacebar.disabled);
 });
 
-test('Spacebar stays locked through pending input, ambiguous choices, playback and Sparks', () => {
+test('Spacebar stays locked through manual input, playback and Sparks but accepts choices', () => {
   const p = page(), {ids} = p;
   p.type('A');
   ids.key.onpointerdown({pointerId: 3, button: 0, preventDefault() {}});
@@ -553,17 +560,95 @@ test('Spacebar stays locked through pending input, ambiguous choices, playback a
   assert.ok(ids.spacebar.disabled);
   p.tick(200); p.click('spacebar'); p.tick(500);
   p.tree.onSelect('-..-'); p.tick(2000);
-  assert.ok(ids.spacebar.disabled && !ids.alt.hidden);
+  assert.ok(!ids.spacebar.disabled && !ids.alt.hidden);
   p.click('add');
   assert.equal(ids.message.value, 'AE X');
   p.click('play');
   assert.ok(ids.spacebar.disabled);
+  ids.spacebar.onclick();
   p.click('stop');
+  assert.equal(ids.message.value, 'AE X');
   assert.equal(ids.spacebar.disabled, false);
   p.click('send');
   assert.ok(ids.spacebar.hidden && ids.spacebar.disabled);
   p.click('back');
   assert.ok(!ids.spacebar.hidden && !ids.spacebar.disabled);
+});
+
+test('Spacebar queues once during the first icon and again after a trailing space', () => {
+  const p = page('', 'https:', '', true), {ids} = p;
+  for (const [category, code, expected] of [
+    ['letters', '.', 'E '], ['figures', '.----', 'E 1 '], ['signs', '..--..', 'E 1 ? ']
+  ]) {
+    p.click(category);
+    const before = ids.message.value;
+    ids.tree.nodes.find(node => node['data-code'] === code).onclick();
+    p.click('spacebar'); p.click('spacebar');
+    assert.equal(ids.message.value, before);
+    p.tick(3000); p.click('spacebar');
+    assert.equal(ids.message.value, expected);
+  }
+  assert.equal(ids.notation.value, '. / .---- / ..--..');
+});
+
+test('queued space waits for an explicit shared-code choice and skips operator-only signals', () => {
+  for (const [code, choice, label] of [['-..-', 'add', 'X'], ['-..-', 'alt', '×'], ['-.-', 'add', 'K']]) {
+    for (const duringPreview of [true, false]) {
+      const p = measured();
+      p.show(); p.type('A'); p.tree.onSelect(code);
+      if (duringPreview) p.click('spacebar');
+      p.tick(3000);
+      if (!duringPreview) p.click('spacebar');
+      assert.equal(p.ids.message.value, 'A');
+      assert.ok(!p.ids.spacebar.disabled && !p.ids.add.hidden && p.ids.play.disabled);
+      p.click(choice);
+      assert.equal(p.ids.message.value, 'A' + label + ' ');
+      p.tree.onSelect('........'); p.click('spacebar'); p.tick(3000);
+      p.tree.onSelect('.--'); p.tick(1000);
+      assert.equal(p.ids.message.value, 'A' + label + ' W');
+      p.check('page_view');
+    }
+  }
+});
+
+test('canceling an audition or choice drops its separator before manual or tree input', () => {
+  for (const draft of [false, true]) {
+    for (const cancel of [
+      p => p.click('stop'), p => p.click('clear'), p => p.type('NEW'),
+      p => p.navigate('#dd1.20.NEW'), p => p.w.fire('keydown', {key: 'Escape'}),
+      p => p.w.fire('blur'), p => p.hide(),
+      p => { p.w.document.hidden = true; p.w.document.fire('visibilitychange'); p.w.document.hidden = false; }
+    ]) {
+      const p = measured();
+      p.show(); p.type('A'); p.tree.onSelect(draft ? '-..-' : '---');
+      if (draft) p.tick(2000);
+      p.click('spacebar'); cancel(p);
+      const prefix = p.ids.message.value;
+      p.tick(3000);
+      assert.equal(p.ids.message.value, prefix);
+      p.tree.onSelect('.--'); p.tick(1000);
+      assert.equal(p.ids.message.value, prefix + 'W');
+      p.tap(80); p.tick(200);
+      assert.equal(p.ids.message.value, prefix + 'WE');
+      p.check('page_view');
+    }
+  }
+});
+
+test('the selected icon has priority over a queued space at the limit, including a manual gap', () => {
+  for (const n of [248, 249]) {
+    const p = page();
+    p.type('A'.repeat(n)); p.tree.onSelect('.'); p.click('spacebar'); p.tick(100);
+    assert.equal(p.ids.message.value, 'A'.repeat(n) + (n === 248 ? 'E ' : 'E'));
+    assert.ok(p.ids.spacebar.disabled && !p.ids.play.disabled);
+  }
+  const p = page();
+  p.tap(80); p.tick(500);
+  p.tree.onSelect('---'); p.click('spacebar'); p.tick(1100);
+  assert.equal(p.ids.message.value, 'E O ');
+  p.type('A'.repeat(247)); p.tap(80); p.tick(500);
+  p.tree.onSelect('---'); p.click('spacebar'); p.tick(1100);
+  assert.equal(p.ids.message.value, 'A'.repeat(247) + 'E O');
 });
 
 test('an unresolved X stays selected until confirmation or cancellation', () => {
@@ -674,6 +759,19 @@ test('counts only the deployed app paths and real page shows, including history'
   }
 });
 
+test('Spacebar invalidates a prior share and preserves a literal trailing space on restore', async () => {
+  const p = measured();
+  p.show(); p.type('HELLO'); await p.click('share');
+  assert.ok(!p.ids.link.hidden);
+  p.click('spacebar');
+  assert.ok(p.ids.link.hidden && !p.ids.link.value);
+  await p.click('share');
+  const restored = page(new URL(p.copied.at(-1)).hash);
+  restored.click('spacebar');
+  assert.equal(restored.ids.message.value, 'HELLO ');
+  p.check('page_view');
+});
+
 test('keyboard and touch activation insert one space without keying or analytics', () => {
   for (const activation of [{detail: 0}, {detail: 1, pointerType: 'touch'}]) {
     const p = measured(), button = p.ids.spacebar;
@@ -773,6 +871,7 @@ for (const view of ['simple', 'sparks']) {
           assert.equal(ids.status.textContent, playing ? 'Playing…' : 'Playback complete.');
           assert.equal(ids.stop.disabled, !playing);
           assert.equal(ids.speed.disabled, playing);
+          assert.equal(ids.spacebar.disabled, playing || view === 'sparks');
           assert.equal(ids.play.disabled, false);
           assert.equal(p.controllers[1].isPlaying(), playing);
         }
