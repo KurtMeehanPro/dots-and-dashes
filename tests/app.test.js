@@ -16,7 +16,11 @@ function page(hash = '', protocol = 'https:', prefill = '', renderTree = false, 
       addEventListener(k, fn) { (listeners[k] ??= []).push(fn); },
       fire(k, e = {}) { for (const f of listeners[k] || []) f(e); },
       setAttribute(k, v) { this[k] = v; },
-      focus() {}, select() { this.selected = true; }, scrollIntoView() {},
+      before() {}, after() {}, prepend() {}, append() {}, contains(el) { return el === this; },
+      getBoundingClientRect() { return {height: 46, bottom: 500}; },
+      style: {setProperty(key, value) { this[key] = value; }},
+      focus() { if (!this.disabled) w.document.activeElement = this; },
+      select() { this.selected = true; }, scrollIntoView() {},
       set innerHTML(v) { throw Error('Unexpected HTML write'); }
     };
   }
@@ -31,6 +35,8 @@ function page(hash = '', protocol = 'https:', prefill = '', renderTree = false, 
   const w = target();
   w.window = w;
   w.document = Object.assign(target(), {body: target(), getElementById: id => ids[id]});
+  if (!renderTree) w.document.body.clientWidth = 390;
+  ids.filter.parentElement = {offsetHeight: 106};
   ids.studio.closest = () => ({parentElement: w.document.body});
   w.location = { hash, protocol, origin: 'https://example.invalid', pathname: '/dots/' };
   w.navigator = { clipboard: { async writeText(s) { copied.push(s); } } };
@@ -213,6 +219,7 @@ test('paired editor actions and transport order in both views', () => {
 test('single heading, Press key and handoff become usable with a complete message', () => {
   const p = page();
   assert.equal(html.match(/<h[1-6]\b/g).length, 1);
+  assert.equal(html.match(/<button\b[^>]*aria-label="Play"/g).length, 1);
   assert.match(html, /<h1>Dots and Dashes<\/h1>/);
   assert.match(html, /id="key"[^>]*>Press<\/button>/);
   assert.match(html, /id="studio"[^>]*>\s*<header>\s*<h1>Dots and Dashes<\/h1>\s*<div id="filter"/);
@@ -238,7 +245,7 @@ test('Space on the page is timed input without intercepting editing or other con
     p.w.fire('keydown', {code: 'Space', target, ...extra, preventDefault() { handled = true; }});
     return handled;
   };
-  for (const id of ['message','notation','speed','filter','letters','top-play','spacebar','share','link']) {
+  for (const id of ['message','notation','speed','filter','letters','play','spacebar','share','link']) {
     assert.equal(press(p.ids[id]), false);
   }
   const body = p.w.document.body;
@@ -502,17 +509,20 @@ test('desktop scrollbar reservation uses the viewport including the scrollbar', 
     w.innerWidth = 741;
     w.innerHeight = 650;
     w.document.body.clientWidth = 724;
+    w.document.body.classList.contains = name => name === 'tree-desktop' && reserved;
     w.document.body.classList.toggle = (name, value) => {
       if (name === 'tree-desktop') reserved = value;
     };
   });
   assert.equal(reserved, true);
+  assert.equal(p.ids.studio.dataset.layout, 'compact');
   for (const [width, height, expected] of [[740,650,false], [844,390,false],
     [1100,540,false], [1101,540,true], [741,541,true], [390,844,false]]) {
     p.w.innerWidth = width;
     p.w.innerHeight = height;
     p.w.fire('resize');
     assert.equal(reserved, expected);
+    assert.equal(p.ids.studio.dataset.layout === 'mobile', !expected);
   }
 });
 
@@ -900,9 +910,6 @@ function measured({origin = published, pathname = '/dots-and-dashes/', hash = ''
   };
   p.show = (persisted = false) => p.w.fire('pageshow', {isTrusted:true, persisted});
   p.hide = () => p.w.fire('pagehide', {isTrusted:true, persisted:true});
-  p.top = (overrides = {}) => p.ids['top-play'].onclick({
-    type:'click', isTrusted:true, currentTarget:p.ids['top-play'], ...overrides
-  });
   p.play = (overrides = {}) => p.ids.play.onclick({
     type:'click', isTrusted:true, currentTarget:p.ids.play, ...overrides
   });
@@ -993,7 +1000,7 @@ test('ignore disabled, hidden, programmatic, prevented and failed playback start
 
 test('count each accepted Play or Replay in either view, including before initial pageshow', () => {
   const p = measured();
-  p.type('E'); p.play(); p.play(); // Second activation while busy cannot start a new message.
+  p.type('E'); p.play(); p.play(); p.play(); // Pause and Resume do not count as starts.
   p.tick(500); p.show();
   p.check('playback_start', 'page_view');
   p.play(); p.tick(500);
@@ -1036,7 +1043,7 @@ for (const view of ['simple', 'sparks']) {
         p.play(); p.tick(1100 / speed - 1);
         assert.equal(ids.hand.dataset.down, 'true');
         assert.equal(ids.caption.textContent, text[0]);
-        assert.ok(ids.play.disabled);
+        assert.equal(ids.play.disabled, view === 'sparks');
         function checkFinish(playing) {
           assert.equal(ids.hand.dataset.down, 'false');
           assert.equal(ids.caption.textContent, text);
@@ -1096,30 +1103,30 @@ for (const view of ['simple', 'sparks']) {
 
 test('an incoming message stays silent until header Play, then pauses and resumes the same mark', () => {
   const p = measured({hash:'#dd1.20.TE'}), {ids} = p;
-  const top = ids['top-play'];
+  assert.equal(ids.studio.dataset.layout, 'mobile');
   p.show();
   function action(name) {
-    assert.equal(top.disabled, false);
-    assert.equal(top['aria-label'], name);
-    assert.equal(top.textContent, name === 'Pause' ? '⏸' : '▶');
+    assert.equal(ids.play.disabled, false);
+    assert.equal(ids.play['aria-label'], name);
+    assert.equal(ids['play-label'].textContent, name);
   }
   action('Play');
   assert.equal(p.sounds(), 0);
   p.check('page_view');
-  p.top(); action('Pause'); p.tick(137); p.top(); action('Resume');
-  assert.ok(!ids.stop.disabled && ids.play.disabled && ids.speed.disabled && ids.share.disabled &&
+  p.play(); action('Pause'); p.tick(137); p.play(); action('Resume');
+  assert.ok(!ids.stop.disabled && !ids.play.disabled && ids.speed.disabled && ids.share.disabled &&
     ids.spacebar.disabled && ids.send.disabled && ids.key.disabled);
   p.click('mute'); p.click('mute'); p.tick(3000);
   assert.equal(ids.path.textContent, '-');
   assert.equal(ids.caption.textContent, '');
   assert.equal(ids.status.textContent, 'Paused.');
-  p.top(); action('Pause'); p.tick(162);
+  p.play(); action('Pause'); p.tick(162);
   assert.equal(ids.caption.textContent, '');
   p.tick(1); assert.equal(ids.caption.textContent, 'T');
-  p.tick(119); p.top(); p.tick(1200); p.top(); p.tick(180);
+  p.tick(119); p.play(); p.tick(1200); p.play(); p.tick(180);
   assert.equal(ids.path.textContent, '-');
   p.tick(1); assert.equal(ids.path.textContent, '.');
-  p.tick(100); action('Play');
+  p.tick(100); action('Replay');
   assert.equal(ids.caption.textContent, 'TE');
   assert.ok(!ids.play.disabled && !ids.stop.disabled);
   p.tick(499); assert.equal(ids.status.textContent, 'Playing…');
@@ -1127,18 +1134,18 @@ test('an incoming message stays silent until header Play, then pauses and resume
   p.check('page_view', 'playback_start');
 });
 
-test('both controls share one playback, one count per fresh start and deliberate tail replay', () => {
+test('mobile Pause, Resume and deliberate tail replay count only fresh starts', () => {
   const p = measured(), {ids} = p;
-  p.show(); p.type('E'); p.play(); p.tick(30); p.top();
-  assert.equal(ids['top-play']['aria-label'], 'Resume');
-  p.play(); p.tick(999);
+  p.show(); p.type('E'); p.play(); p.tick(30); p.play();
+  assert.equal(ids.play['aria-label'], 'Resume');
+  p.tick(999);
   assert.equal(ids.caption.textContent, '');
-  p.top(); p.tick(70); p.top(); // Header Replay during the old tail.
+  p.play(); p.tick(70); p.play(); // Header Replay during the old tail.
   assert.equal(ids.caption.textContent, '');
   p.tick(100); p.play(); p.tick(599);
   assert.equal(ids.status.textContent, 'Playing…');
   p.tick(1); assert.equal(ids.status.textContent, 'Playback complete.');
-  p.click('send'); assert.ok(ids['top-play'].disabled); p.top();
+  p.click('send'); assert.ok(ids.studio.hidden && !ids.play.disabled);
   p.check('page_view', 'playback_start', 'playback_start', 'playback_start');
 });
 
@@ -1149,10 +1156,10 @@ test('paused playback cannot cross cancellation, edits, navigation or a replacem
     p => { p.w.document.hidden = true; p.w.document.fire('visibilitychange'); }
   ]) {
     const p = measured({hash:'#dd1.20.TE'});
-    p.show(); p.top(); p.tick(230); p.top(); cancel(p); p.tick(5000);
+    p.show(); p.play(); p.tick(230); p.play(); cancel(p); p.tick(5000);
     assert.equal(p.controllers[1].resume(), false);
     assert.ok(p.ids.stop.disabled && !p.ids.speed.disabled);
-    assert.equal(p.ids['top-play']['aria-label'], 'Play');
+    assert.equal(p.ids.play['aria-label'], p.ids.message.value === 'TE' ? 'Replay' : 'Play');
     assert.equal(p.ids.caption.textContent, '');
     assert.notEqual(p.ids.status.textContent, 'Playback complete.');
     p.check('page_view', 'playback_start');
@@ -1161,32 +1168,25 @@ test('paused playback cannot cross cancellation, edits, navigation or a replacem
 
 test('header activation respects validity, manual keying, tree previews and trusted start attribution', () => {
   const p = measured(), {ids} = p;
-  p.show(); p.top(); p.type('💡'); p.top();
-  p.type('T'); p.tap(50); p.top(); p.tick(200);
-  p.tree.onSelect('-..-'); p.top(); p.tick(1500); p.top(); p.click('stop');
-  p.w.document.hidden = true; p.top(); p.w.document.hidden = false;
-  p.top({defaultPrevented:true});
+  p.show(); p.play(); p.type('💡'); p.play();
+  p.type('T'); p.tap(50); p.play(); p.tick(200);
+  p.tree.onSelect('-..-'); p.play(); p.tick(1500); p.play(); p.click('stop');
+  p.w.document.hidden = true; p.play(); p.w.document.hidden = false;
+  p.play({defaultPrevented:true});
   assert.ok(ids.stop.disabled);
-  p.top({isTrusted:false}); p.click('stop');
-  p.top({currentTarget:ids.play}); p.click('stop');
+  p.play({isTrusted:false}); p.click('stop');
+  p.play({currentTarget:ids.stop}); p.click('stop');
   p.check('page_view');
-  p.top({detail:0}); p.top({pointerType:'touch'}); p.top({detail:0});
+  p.play({detail:0}); p.play({pointerType:'touch'}); p.play({detail:0});
   p.check('page_view', 'playback_start');
 });
 
 // Emulate the responsive host without replacing either playback controller.
 function desktopPage() {
-  const p = measured({hash:'#dd1.11.TE'}), {ids, w} = p;
+  const p = measured({hash:'#dd1.11.TE'}), {w} = p;
   const body = w.document.body;
   let desktop = false;
   body.classList.contains = name => name === 'tree-desktop' && desktop;
-  for (const el of Object.values(ids)) {
-    el.before = el.after = el.prepend = el.append = () => {};
-    el.contains = target => target === el;
-    el.getBoundingClientRect = () => ({ height: 46, bottom: 500 });
-    el.style = { setProperty(key, value) { this[key] = value; } };
-    el.focus = () => { if (!el.disabled) w.document.activeElement = el; };
-  }
   p.resize = (width, isDesktop = true) => {
     desktop = isDesktop;
     body.clientWidth = width;
@@ -1196,27 +1196,42 @@ function desktopPage() {
   return p;
 }
 
-test('desktop places the single Sparks shortcut first and restores its mobile order', () => {
+test('mobile Sparks moves the transport only on view changes and stops playback on return', () => {
   const p = desktopPage(), {ids, w} = p;
   const send = ids.send;
   const moves = [];
   ids.actions.prepend = el => moves.push(['first', el]);
   ids.share.after = el => moves.push(['after share', el]);
-  ids.actions.contains = el => el === send;
+  ids.transport.prepend = el => moves.push(['transport', el]);
+  ids.filter.before = el => moves.push(['header', el]);
   send.focus();
-  p.resize(390, false); p.resize(844, false); p.resize(741); p.resize(1440);
+  p.resize(390, false);
+  assert.equal(ids.studio.dataset.layout, 'mobile');
   assert.equal(w.document.activeElement, send);
-  assert.deepEqual(moves, [['after share', send], ['first', send]]);
+  assert.deepEqual(moves, []);
   p.click('send');
-  assert.ok(send.hidden && !ids.bunker.hidden);
-  p.click('back');
-  assert.ok(!send.hidden && ids.bunker.hidden);
-  assert.deepEqual(moves.slice(2), [['after share', send], ['first', send]]);
+  assert.ok(send.hidden && ids.spacebar.hidden && ids.editor.hidden && !ids.bunker.hidden);
+  assert.equal(w.document.activeElement, ids.play);
+  p.resize(844, false);
+  assert.equal(ids.studio.dataset.layout, undefined);
+  assert.deepEqual(moves, [['transport', ids.actions], ['after share', send]]);
+  p.check();
+  p.play(); p.tick(100);
+  assert.ok(ids.play.disabled && !ids.stop.disabled);
+  p.click('back'); p.tick(3000);
+  assert.ok(!send.hidden && !ids.spacebar.hidden && !ids.editor.hidden && ids.bunker.hidden);
+  assert.ok(ids.stop.disabled && !ids.play.disabled);
+  assert.equal(ids.caption.textContent, '');
+  assert.equal(ids.studio.dataset.layout, 'mobile');
+  assert.deepEqual(moves.slice(2), [['header', ids.actions], ['first', send]]);
   assert.equal(ids.message.value, 'TE');
+  assert.equal(ids.notation.value, '- .');
+  assert.equal(ids.speed.value, '0.5');
+  assert.equal(ids.mute['aria-pressed'], 'true');
   p.play(); assert.ok(send.disabled);
   p.click('stop'); assert.ok(!send.disabled);
   p.click('clear'); assert.ok(send.disabled);
-  p.check('playback_start');
+  p.check('playback_start', 'playback_start');
 });
 
 test('Sparks uses one hollow decorative bolt and keeps its name and mobile text', () => {
@@ -1239,26 +1254,25 @@ test('desktop puts Copy then Clear before the categories and the editor before t
   ids.actions.append = (...els) => moves.push(...els);
   ids.tree.before = el => moves.push(el);
   p.resize(1280); p.resize(1120);
-  assert.deepEqual(moves, [ids.actions, ids.copy, ids.clear, ids.editor]);
   assert.equal(ids.studio.dataset.layout, 'wide');
   p.resize(760);
   assert.equal(ids.studio.dataset.layout, 'compact');
-  assert.equal(moves.length, 4);
+  assert.deepEqual(moves, []);
   p.click('send');
   assert.ok(!ids.bunker.hidden && !ids.studio.dataset.layout);
   assert.equal(p.sounds(), 0);
   p.click('back');
+  assert.deepEqual(moves, [ids.actions, ids.copy, ids.clear, ids.editor]);
   assert.equal(ids.studio.dataset.layout, 'compact');
   assert.equal(ids.message.value, 'TE');
   p.check();
 });
 
-test('the same editor returns below the mobile tree with focus and contents intact', () => {
+test('the same editor stays above the tree across resizes with focus and contents intact', () => {
   const p = desktopPage(), {ids, w} = p;
   const placements = [];
   ids.studio.after = el => placements.push(['after studio', el]);
   ids.tree.before = el => placements.push(['before tree', el]);
-  ids.editor.contains = el => el === ids.message || el === ids.notation;
   p.type('SOS '.repeat(50).trim());
   const text = ids.message.value, morse = ids.notation.value;
   assert.ok(morse.length > text.length);
@@ -1268,7 +1282,7 @@ test('the same editor returns below the mobile tree with focus and contents inta
   ids.notation.focus();
   p.resize(1440); p.resize(741);
   assert.equal(w.document.activeElement, ids.notation);
-  assert.deepEqual(placements, [['after studio', ids.editor], ['before tree', ids.editor]]);
+  assert.deepEqual(placements, []);
   assert.equal(ids.message.value, text);
   assert.equal(ids.notation.value, morse);
   p.check();
@@ -1337,16 +1351,18 @@ test('desktop pause, resume, replay and stop retain timing and count only fresh 
   p.check('page_view', 'playback_start', 'playback_start');
 });
 
-test('paused playback keeps keyboard focus when the visible Play control changes', () => {
+test('paused playback keeps one focused Play button across desktop and phone rotation', () => {
   const p = desktopPage(), {ids, w} = p;
   ids.play.focus(); p.play(); p.tick(100); p.play();
-  p.resize(390, false);
-  assert.ok(ids.play.disabled);
-  assert.equal(w.document.activeElement, ids['top-play']);
-  assert.equal(ids['top-play']['aria-label'], 'Resume');
-  p.resize(1280);
-  assert.equal(w.document.activeElement, ids.play);
-  assert.equal(ids.play['aria-label'], 'Resume');
+  for (const [width, desktop, layout] of [[390,false,'mobile'], [844,false,'mobile'],
+    [741,true,'compact'], [1280,true,'wide']]) {
+    p.resize(width, desktop);
+    assert.equal(ids.studio.dataset.layout, layout);
+    assert.equal(w.document.activeElement, ids.play);
+    assert.equal(ids.play.disabled, false);
+    assert.equal(ids.play['aria-label'], 'Resume');
+    assert.ok(ids.speed.disabled && ids.send.disabled);
+  }
   p.play(); p.tick(500);
   assert.equal(ids.caption.textContent, 'T');
   p.check('playback_start');

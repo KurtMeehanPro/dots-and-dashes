@@ -25,15 +25,6 @@ body[data-view=simple] main:has(.tree-stage) {
     padding: 10px 13px;
   }
 }
-#studio:has(.tree-stage) #filter #top-play {
-  align-self: stretch;
-  min-width: 44px;
-  padding: 0;
-  color: var(--teal);
-  background: #e6f5ef;
-  font: 20px/1 "Apple Symbols", "Segoe UI Symbol", sans-serif;
-  font-variant-emoji: text;
-}
 #studio:has(.tree-stage) #keys { display: flex; justify-content: center }
 #studio:has(.tree-stage) #keys:has(#path:empty):has(#add[hidden]) { display: none }
 .tree-stage { position: relative; user-select: none; -webkit-user-select: none }
@@ -92,53 +83,9 @@ body[data-view=simple] main:has(.tree-stage) {
     --tree-fit: landscape;
     height: min(60vw, max(200px, 100svh - 78px));
   }
-  /* During playback put Stop and Mute in the disabled filters’ space.
-     A sticky footer here would obscure the lower branch on short screens. */
-  body[data-view=simple] #studio:has(.tree-stage),
-  body[data-view=simple] #transport.playing { grid-area: 1 / 1 }
-  #studio:has(~ #transport.playing) .categories { visibility: hidden }
-  body[data-view=simple] #transport.playing {
-    align-self: start;
-    top: 0;
-    bottom: auto;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    /* Occupy the four category slots, leaving the first button in place. */
-    justify-self: end;
-    width: calc(80% - 14px);
-    margin: calc(14px + 1.32rem) 7px 0 0;
-    padding: 0;
-    gap: 6px;
-    background: #fffefa;
-  }
-  body[data-view=simple] #transport.playing .row {
-    --control-height: 44px;
-    flex: 1;
-    max-width: 13rem;
-    grid-template-columns: none;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    gap: 4px;
-  }
-  body[data-view=simple] #transport.playing button { padding-inline: 2px; font-size: .8125rem }
-  body[data-view=simple] #transport.playing .row :disabled { display: none }
-  body[data-view=simple] #transport.playing #status { margin-top: 0; font-size: .8125rem }
   body[data-view=simple] { padding: 5px }
   body[data-view=simple] main:has(.tree-stage) { gap: 7px; max-width: none }
   #studio:has(.tree-stage) header { gap: 6px; padding: 7px 6px }
-  #studio:has(.tree-stage) h1 { font-size: 1.2rem }
-  #studio:has(.tree-stage) #filter {
-    display: grid;
-    width: 100%;
-    gap: 4px;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-  #filter .categories {
-    display: grid;
-    grid-column: span 4;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
   #studio:has(.tree-stage) #filter button {
     padding: 4px 6px;
     min-height: 44px;
@@ -160,20 +107,39 @@ body[data-view=simple] main:has(.tree-stage) {
     height: min(136vw, 640px, max(360px, 100svh - 110px));
   }
 }
-@media (min-width: 565px) and (max-width: 1100px) and (max-height: 540px) and (orientation: landscape) {
-  #studio:has(.tree-stage) h1 { flex-basis: auto }
-  #studio:has(.tree-stage) #filter { width: min(60vw, 26rem) }
-  body[data-view=simple] #transport.playing {
-    width: calc(min(60vw, 26rem) * .8 - 1px);
-    margin-top: 8px;
-  }
-}
 @media (max-width: 564px) and (orientation: landscape) {
   #tree:has(.tree-stage) { height: max(160px, 100svh - 110px) }
-}
-@media (max-width: 370px) {
-  #studio:has(.tree-stage) #filter button { padding-inline: 3px }
 }
 @media (max-width: 650px) and (orientation: landscape) {
   .tree-stage #key { min-width: 56px; font-size: 12px }
 }
+
+/* Use the native desktop actions in source order. Let their touch widths
+   decide where to wrap, even with page zoom or a reserved scrollbar. */
+main #studio[data-layout=mobile] header {
+  display: flex;
+  gap: 4px;
+  padding: 7px 6px 6px;
+}
+#studio[data-layout=mobile] #actions { display: contents }
+#studio[data-layout=mobile] #actions :is(button, .rate),
+#studio[data-layout=mobile] #filter button {
+  flex: 1 0 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 2px;
+}
+#studio[data-layout=mobile] #actions .rate { flex: 1.5 0 62px; min-height: 45px; gap: 2px; font-size: 14px }
+#studio[data-layout=mobile] #spacebar svg { display: none }
+#studio[data-layout=mobile] #spacebar::before { content: "spc"; font: 650 16px system-ui }
+#studio[data-layout=mobile] header #filter { flex: 4 0 min(100%, 236px); min-width: 0 }
+#studio[data-layout=mobile] #filter .categories { width: 100%; flex-wrap: wrap }
+#studio[data-layout=mobile] #filter button { flex-basis: min(54px, 45%) }
+#studio[data-layout=mobile] #editor { --gap: 5px; --control-height: 44px; padding: 0 6px 6px; border-top: 0 }
+#studio[data-layout=mobile] #editor textarea { font-size: 16px; padding: 8px 10px; max-height: 6rem }
+#studio[data-layout=mobile] header :focus-visible,
+#studio[data-layout=mobile] .rate:has(:focus-visible) { outline-offset: -3px }
+/* Short playback viewports can reclaim space from disabled controls. */
+#studio[data-layout=mobile][data-short] #filter,
+#studio[data-short=controls] #actions :disabled,
+#studio[data-short=controls] #actions .rate { display: none }

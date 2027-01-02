@@ -182,8 +182,7 @@ body[data-view=bunker] { background: #121918; color: #fff6dd; max-width: 1400px 
   [data-view=bunker] main > p { grid-area: 4 / 1 / auto / -1 }
 }
 
-/* The editor header holds the same native controls as the mobile transport.
-   Only the desktop window changes layout. The card itself sets the breakpoints. */
+/* The editor header and Sparks transport share one set of native controls. */
 #actions .rate { display: contents }
 #transport :is(svg, #multiplier), #editor button svg,
 header #actions button span { display: none }
@@ -202,7 +201,7 @@ main #studio[data-layout] header {
   padding-inline: 12px;
   gap: 5px;
 }
-/* Keep the page heading available to screen readers on desktop. */
+/* Keep the page heading available to screen readers. */
 #studio[data-layout] h1 {
   position: absolute;
   width: 1px;
@@ -220,7 +219,6 @@ main #studio[data-layout] header {
   margin: 0;
 }
 #studio[data-layout] #filter .categories { display: flex }
-#studio[data-layout] #top-play { display: none }
 header #actions {
   display: grid;
   align-items: stretch;
