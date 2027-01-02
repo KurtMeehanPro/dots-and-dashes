@@ -114,6 +114,37 @@ body[data-view=simple] main:has(.tree-stage) {
   .tree-stage #key { min-width: 56px; font-size: 12px }
 }
 
+/* Keep the existing desktop row height and give Info a 44px hit area. */
+#info { display: none }
+#studio[data-layout] #info[href^="https://"] {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  position: relative;
+  min-height: 39px;
+  border: 1px solid #cdd5d0;
+  border-radius: 9px;
+  background: white;
+  color: var(--teal);
+}
+#studio[data-layout] #info:hover { border-color: currentColor }
+#studio[data-layout]:not([data-layout=mobile]) #info::after {
+  content: "";
+  position: absolute;
+  inset: -4px -1px;
+}
+/* Wait for the matching tree and toolbar layout before hiding the fallback.
+   At fractional zoom, removing it mid-resize can change WebKit's scrollbar
+   width and switch the tree between portrait and desktop. */
+:is(.tree-desktop #studio[data-layout], #studio[data-layout=mobile]):has(#filter:not([hidden])):has(#info[href^="https://"]:not([hidden])) ~ #transport + p {
+  display: none;
+}
+
+/* At the narrow desktop limit leave the action icons room to fit. */
+#studio[data-layout=compact] #filter button:not(#all) { padding-inline: 3px }
+#studio[data-layout=compact] #filter button:not(#all)::before { margin-right: .25rem }
+
 /* Use the native desktop actions in source order. Let their touch widths
    decide where to wrap, even with page zoom or a reserved scrollbar. */
 main #studio[data-layout=mobile] header {
@@ -138,20 +169,7 @@ main #studio[data-layout=mobile] header {
 #studio[data-layout=mobile] #filter button { padding-inline: 1px }
 #studio[data-layout=mobile] #filter button:not(#all)::before { margin-right: .125rem }
 #studio[data-layout=mobile] #filter #all { min-width: 44px }
-#info { display: none }
-#studio[data-layout=mobile] #info[href] {
-  display: grid;
-  place-items: center;
-  flex: 0 0 44px;
-  min-height: 44px;
-  border: 1px solid #cdd5d0;
-  border-radius: 9px;
-  background: white;
-  color: var(--teal);
-}
-#studio[data-layout=mobile] #info:hover { border-color: currentColor }
-/* Keep the disclosure if the tree or its toolbar fails to mount. */
-#studio[data-layout=mobile]:has(#filter:not([hidden])):has(#info[href]:not([hidden])) ~ #transport + p { display: none }
+#studio[data-layout=mobile] #info[href] { min-height: 44px }
 #studio[data-layout=mobile] #editor { --gap: 5px; --control-height: 44px; padding: 0 6px 6px; border-top: 0 }
 #studio[data-layout=mobile] #editor textarea { font-size: 16px; padding: 8px 10px; max-height: 6rem }
 #studio[data-layout=mobile] header :focus-visible,

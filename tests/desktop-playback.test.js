@@ -106,7 +106,7 @@ test('classic scrollbars leave desktop Stop and Mute reachable during playback a
 
 const phones = [[320, 568], [375, 667], [390, 844], [568, 320], [844, 390]];
 const order = ['send', 'play', 'stop', 'speed', 'mute', 'spacebar', 'share',
-  'copy', 'clear', 'all', 'letters', 'figures', 'signs'];
+  'copy', 'clear', 'all', 'letters', 'figures', 'signs', 'info'];
 
 test('phone playback keeps focus and leaves Pause, Resume, Stop and Mute reachable',
   {skip: process.platform !== 'darwin'}, () => {
@@ -137,20 +137,19 @@ test('phone controls wrap in reading order with 44px targets above both fields a
           rect('message').bottom <= rect('notation').top && rect('notation').bottom <= rect('tree').top
       });
     }
-    const mobileOrder = [...order, 'info'];
     const rowCounts = [3, 2, 2, 2, 1];
     const results = runProbe(phoneToolbar, phones, 'WhenScrolling');
     for (const [i, result] of results.entries()) {
       assert.deepEqual(result.size, phones[i]);
       assert.equal(result.layout, 'mobile');
       assert.ok(result.fits && result.stacked, String(result.size));
-      assert.deepEqual(result.rows.flat(), mobileOrder);
+      assert.deepEqual(result.rows.flat(), order);
       assert.equal(result.rows.length, rowCounts[i], String(result.size));
-      assert.deepEqual(result.rows.at(-1).slice(-5), mobileOrder.slice(-5));
+      assert.deepEqual(result.rows.at(-1).slice(-5), order.slice(-5));
     }
   });
 
-test('mobile Info stays reachable in short playback and only replaces the analytics footer',
+test('Info stays reachable during playback and only replaces the analytics footer',
   {skip: process.platform !== 'darwin'}, () => {
     function disclosure() {
       Object.defineProperty(document, 'hidden', {value: false});
@@ -158,8 +157,10 @@ test('mobile Info stays reachable in short playback and only replaces the analyt
       const info = by('info'), footer = document.querySelector('#transport + p');
       function reachable() {
         const r = info.getBoundingClientRect();
-        return r.width >= 44 && r.height >= 44 && !footer.offsetHeight &&
-          info.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        // The taller desktop hit area extends into the header padding.
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        return r.width >= 44 && !footer.offsetHeight && [-21.5, 0, 21.5].every(dy =>
+          info.contains(document.elementFromPoint(x, y + dy)));
       }
       // At 710px the filters have exactly 44px each. The ABC marker must
       // stay on the same line as its label.
@@ -182,19 +183,23 @@ test('mobile Info stays reachable in short playback and only replaces the analyt
       const href = info.getAttribute('href');
       info.removeAttribute('href');
       const noLink = !info.offsetHeight && footer.offsetHeight > 0;
+      info.setAttribute('href', '');
+      const blank = !info.offsetHeight && footer.offsetHeight > 0;
       info.setAttribute('href', href);
       by('filter').hidden = true;
       const noFilter = !info.offsetHeight && footer.offsetHeight > 0;
-      return JSON.stringify({centered, initial, playing, warning, fallback, noLink, noFilter});
+      return JSON.stringify({centered, initial, playing, warning, fallback, noLink, blank, noFilter});
     }
-    for (const result of runProbe(disclosure, [...phones, [430, 932], [710, 400], [932, 430]], 'WhenScrolling')) {
+    const sizes = [...phones, [430, 932], [710, 400], [932, 430], 741, 758, 1024, 1440];
+    for (const result of [...runProbe(disclosure, sizes, 'WhenScrolling'), ...runProbe(disclosure, [741, 758])]) {
       assert.deepEqual(result, {
-        centered: true, initial: true, playing: true, warning: true, fallback: true, noLink: true, noFilter: true
+        centered: true, initial: true, playing: true, warning: true, fallback: true,
+        noLink: true, blank: true, noFilter: true
       });
     }
   });
 
-test('desktop actions and categories form one evenly spaced row aligned with both fields',
+test('desktop actions, categories and Info form one evenly spaced row aligned with both fields',
   {skip: process.platform !== 'darwin'}, () => {
     function toolbar() {
       const items = [...document.querySelectorAll('header button, header select, header a')].filter(el => el.offsetWidth);
@@ -209,7 +214,8 @@ test('desktop actions and categories form one evenly spaced row aligned with bot
         divider: getComputedStyle(document.getElementById('filter')).borderInlineStartWidth
       });
     }
-    for (const result of runProbe(toolbar, [741, 742, 758, 1024, 1440])) {
+    const widths = [741, 742, 758, 900, 1024, 1440];
+    for (const result of [...runProbe(toolbar, widths), ...runProbe(toolbar, widths, 'WhenScrolling')]) {
       assert.deepEqual(result.ids, order);
       assert.ok(result.row && result.aligned);
       assert.equal(result.divider, '0px');
