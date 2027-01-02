@@ -3,6 +3,7 @@
   const $ = id => document.getElementById(id);
   const message = $('message'), speed = $('speed'), key = $('key'), caption = $('caption');
   const topPlay = $('top-play');
+  let toolbar = false;
   const tell = text => { $('status').textContent = text; };
   // Only the player follows the speed selector. Recognition stays at 1×.
   const hand = MorseInteraction.create({ onEvent: inputEvent });
@@ -45,11 +46,15 @@
     $('alt').hidden = options.length < 2;
     $('alt').disabled = busy;
     $('alt').textContent = options.length > 1 ? 'Add ' + options[1].label : '';
-    $('play').disabled = !ready || (busy && !settling) || incomplete;
-    $('play').textContent = played ? 'Replay' : 'Play';
+    const active = sending && !settling;
+    const action = active ? (player.isPaused() ? 'Resume' : 'Pause') : 'Play';
+    const play = $('play');
+    const label = active && toolbar ? action : played ? 'Replay' : 'Play';
+    play.disabled = !ready || incomplete || (busy && !settling && !(sending && toolbar));
+    play.setAttribute('aria-label', label);
+    play.title = $('play-label').textContent = label;
     if (topPlay) {
-      const action = !sending || settling ? 'Play' : player.isPaused() ? 'Resume' : 'Pause';
-      topPlay.disabled = !$('bunker').hidden || (!sending && $('play').disabled);
+      topPlay.disabled = !$('bunker').hidden || (!sending && play.disabled);
       topPlay.textContent = action === 'Pause' ? '⏸' : '▶';
       topPlay.setAttribute('aria-label', action);
     }
@@ -288,16 +293,57 @@
     }
     $($('bunker').hidden ? 'studio' : 'scene').scrollIntoView({ block: 'start' });
   }
-  $('play').onclick = event => startPlayback($('play'), event);
-  if (topPlay) topPlay.onclick = event => {
-    if (topPlay.disabled || document.hidden || event?.defaultPrevented) return;
-    if (!sending || settling) return startPlayback(topPlay, event);
+  function togglePlayback(button, event) {
+    if (button.disabled || document.hidden || event?.defaultPrevented) return;
+    if (!sending || settling) return startPlayback(button, event);
     if (player.isPaused()) {
       if (player.resume()) tell('Playing…');
     } else if (player.pause()) tell('Paused.');
     controls();
-  };
+  }
+  $('play').onclick = event => togglePlayback($('play'), event);
+  if (topPlay) topPlay.onclick = event => togglePlayback(topPlay, event);
   $('stop').onclick = () => { stop(); tell('Stopped.'); };
+  // Measure the outer host, never the animated width of a category.
+  // WebKit can scale container-query thresholds differently at page zoom.
+  const host = $('studio').closest('main').parentElement;
+  function sizeToolbar() {
+    if (!toolbar) return;
+    const width = host.clientWidth;
+    const layout = width >= 1040 ? 'wide' : width >= 900 ? 'medium' :
+      width >= 726 ? 'compact' : width >= 520 ? 'stacked' : 'small';
+    if ($('studio').dataset.layout !== layout) $('studio').dataset.layout = layout;
+  }
+  if (host !== document.body) {
+    new ResizeObserver(() => requestAnimationFrame(sizeToolbar)).observe(host);
+  }
+
+  // One set of controls, moved only on a layout or view change. The tree
+  // already decides the desktop breakpoint, including classic scrollbars.
+  function placeControls() {
+    const desktop = $('bunker').hidden && document.body.classList.contains('tree-desktop');
+    if (desktop === toolbar) return;
+    const focus = document.activeElement;
+    const actions = $('actions'), editor = $('editor');
+    toolbar = desktop;
+    if (desktop) {
+      sizeToolbar();
+      $('filter').before(actions);
+      actions.append($('clear'), $('copy'));
+      $('studio').append(editor);
+    } else {
+      delete $('studio').dataset.layout;
+      $('transport').prepend(actions);
+      $('message').after($('clear'));
+      $('notation').after($('copy'));
+      $('studio').after(editor);
+    }
+    controls();
+    if (focus === topPlay && desktop) $('play').focus({preventScroll: true});
+    else if (focus === $('play') && !desktop && sending) topPlay.focus({preventScroll: true});
+    else if (focus && (actions.contains(focus) || editor.contains(focus))) focus.focus({preventScroll: true});
+  }
+  window.addEventListener('resize', () => { placeControls(); sizeToolbar(); });
   function view(bunker) {
     stop();
     invalidateCopy();
@@ -307,6 +353,7 @@
     $('studio').hidden = $('editor').hidden = $('clear').hidden = bunker;
     $('filter').hidden = bunker || !tree;
     $('spacebar').hidden = $('send').hidden = bunker;
+    placeControls();
     controls();
     $(bunker ? 'play' : 'message').focus();
     tell('');
@@ -319,7 +366,8 @@
     player.setMuted(muted);
     player.setSpeed(Number(speed.value));
     $('mute').setAttribute('aria-pressed', String(muted));
-    $('mute').textContent = muted ? 'Unmute' : 'Mute';
+    $('mute').title = $('mute-label').textContent = muted ? 'Unmute' : 'Mute';
+    $('multiplier').textContent = speed.value + '×';
   }
   speed.onchange = audioSettings;
   $('mute').onclick = () => { muted = !muted; audioSettings(); };
@@ -391,5 +439,6 @@
     image.onload = () => { image.hidden = false; };
     image.src = 'assets/war-bunker/' + file + '.webp';
   }
+  placeControls();
   restore({initial: true});
 })();
