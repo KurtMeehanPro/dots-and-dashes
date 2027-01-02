@@ -567,6 +567,47 @@ test('desktop morphs interpolate compact endpoints without chasing rounded layou
   near(size()[0], sizes.signs[0]); near(size()[1], sizes.signs[1]);
 });
 
+test('portrait ABC centers both first marks and forks over Press and keeps their children attached', () => {
+  for (const [width, height] of [[320, 435], [390, 530], [740, 640]]) {
+    const p = page('', 'file:', '', true, w => {
+      w.innerWidth = width;
+      w.getComputedStyle = () => ({getPropertyValue: () => 'portrait'});
+      const port = w.document.getElementById('tree');
+      port.clientWidth = width - 12;
+      port.clientHeight = height;
+    });
+    p.click('letters');
+    const {tree, key} = p.ids;
+    const [, , w, h] = tree.svg.viewBox.split(' ').map(Number);
+    const cx = w / 2, cy = h / 2;
+    assert.equal(parseFloat(key.style.left), 50);
+    assert.equal(parseFloat(key.style.top), 50);
+    const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, a + ' vs ' + b);
+    const edge = code => tree.lines.find(g => g['data-path'] === code).children;
+    const fork = code => {
+      const node = tree.nodes.find(g => g['data-code'] === code);
+      const [x, y] = node.transform.slice(7, -1).split(' ').slice(-2).map(Number);
+      const [path, , mark] = edge(code);
+      const route = path.d.slice(1).split(/ H| L| /).map(Number);
+      near(x, cx);
+      near(route[0], cx);
+      near(route[1], cy);
+      near(route.at(-2), x);
+      near(route.at(-1), y);
+      near(code === '.' ? +mark.cx : +mark.x + mark.width / 2, cx);
+      for (const child of [code + '.', code + '-']) {
+        const [u, v] = edge(child)[0].d.slice(1).split(/ H| L| /).map(Number);
+        near(u, x);
+        near(v, y);
+      }
+      return y;
+    };
+    const e = fork('.'), t = fork('-');
+    assert.ok(e < cy && t > cy);
+    near(cy - e, t - cy);
+  }
+});
+
 test('phone layouts fit both axes through all twelve routes and a mid-morph rotation', () => {
   let frame, resize, fit;
   function phone(w, portrait) {
