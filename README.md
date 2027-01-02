@@ -8,7 +8,7 @@ An interactive browser-based explorer of International Morse code.
 - You can also type directly or tap short and long signals with **Press** or the physical Space key when the page body or **Press** has focus.
 - Filter the tree by letters, figures, or punctuation and signs.
 - Copy the notation, play back the message at a chosen speed, or share a ready-to-play link.
-- **Send it, Sparks!** transfers the prepared message to the cinematic playback view.
+- The lightning-bolt control sends the prepared message to the Operator.
 
 Messages are limited to 250 characters. Shared links contain the message and playback settings: anyone with the link can read the message. A shared link does not start playback automatically. The demo uses ordinary browser APIs; no account is needed.
 
