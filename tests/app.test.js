@@ -1086,6 +1086,8 @@ function desktopPage() {
   for (const el of Object.values(ids)) {
     el.before = el.after = el.prepend = el.append = () => {};
     el.contains = target => target === el;
+    el.getBoundingClientRect = () => ({ height: 46, bottom: 500 });
+    el.style = { setProperty(key, value) { this[key] = value; } };
     el.focus = () => { if (!el.disabled) w.document.activeElement = el; };
   }
   p.resize = (width, isDesktop = true) => {
@@ -1097,13 +1099,13 @@ function desktopPage() {
   return p;
 }
 
-test('desktop reuses the existing controls, before the categories and beneath the tree', () => {
+test('desktop places actions before categories and the full editor before the tree', () => {
   const p = desktopPage(), {ids} = p;
   p.resize(390, false);
   const moves = [];
   ids.filter.before = el => moves.push(el);
   ids.actions.append = (...els) => moves.push(...els);
-  ids.studio.append = el => moves.push(el);
+  ids.tree.before = el => moves.push(el);
   p.resize(1280); p.resize(1120);
   assert.deepEqual(moves, [ids.actions, ids.clear, ids.copy, ids.editor]);
   assert.equal(ids.studio.dataset.layout, 'wide');
@@ -1117,6 +1119,72 @@ test('desktop reuses the existing controls, before the categories and beneath th
   assert.equal(ids.studio.dataset.layout, 'compact');
   assert.equal(ids.message.value, 'TE');
   p.check();
+});
+
+test('the same editor returns below the mobile tree with focus and contents intact', () => {
+  const p = desktopPage(), {ids, w} = p;
+  const placements = [];
+  ids.studio.after = el => placements.push(['after studio', el]);
+  ids.tree.before = el => placements.push(['before tree', el]);
+  ids.editor.contains = el => el === ids.message || el === ids.notation;
+  p.type('SOS '.repeat(50).trim());
+  const text = ids.message.value, morse = ids.notation.value;
+  assert.ok(morse.length > text.length);
+  ids.message.focus();
+  p.resize(390, false);
+  assert.equal(w.document.activeElement, ids.message);
+  ids.notation.focus();
+  p.resize(1440); p.resize(741);
+  assert.equal(w.document.activeElement, ids.notation);
+  assert.deepEqual(placements, [['after studio', ids.editor], ['before tree', ids.editor]]);
+  assert.equal(ids.message.value, text);
+  assert.equal(ids.notation.value, morse);
+  p.check();
+});
+
+test('wrapped field heights stay fixed during category changes and repeated key input', () => {
+  const p = desktopPage(), {ids} = p;
+  let reads = 0;
+  for (const field of [ids.message, ids.notation]) {
+    field.getBoundingClientRect = () => {
+      assert.equal(ids.editor.dataset.measuring, '');
+      reads++;
+      return {height: field.value.length > 20 ? 94 : 46};
+    };
+    field.scrollHeight = 120;
+  }
+  p.type('SOS SOS SOS SOS SOS SOS SOS');
+  assert.equal(reads, 2);
+  assert.equal(ids.notation.style['--field-height'], '94px');
+  assert.ok(!('measuring' in ids.editor.dataset));
+  p.click('figures'); p.click('all');
+  p.tap(50); p.tick(200);
+  assert.equal(reads, 2);
+  assert.equal(ids.notation.scrollTop, 120);
+  assert.equal(ids.message.scrollTop, 120);
+  p.click('clear');
+  assert.equal(ids.notation.style['--field-height'], '46px');
+});
+
+test('desktop playback scrolls only as far as the space taken by the fields', () => {
+  const p = desktopPage(), {ids, w} = p;
+  const offsets = [];
+  w.innerHeight = 540;
+  let reveals = 0;
+  ids.studio.scrollIntoView = () => { w.scrollY = 0; reveals++; };
+  w.scrollBy = (x, y) => { offsets.push([x, y]); w.scrollY += y; };
+  ids.editor.getBoundingClientRect = () => ({height:123});
+  for (const bottom of [500, 590, 800]) {
+    ids.tree.getBoundingClientRect = () => ({bottom});
+    p.play(); p.click('stop');
+  }
+  assert.deepEqual(offsets, [[0, 50], [0, 123]]);
+  assert.equal(reveals, 5); // Three starts and two unpins.
+  assert.equal(w.scrollY, 0);
+  p.play(); w.scrollY = 80; p.click('stop');
+  assert.equal(w.scrollY, 80);
+  p.play(); p.tick(2400);
+  assert.equal(w.scrollY, 0);
 });
 
 test('desktop pause, resume, replay and stop retain timing and count only fresh starts', () => {

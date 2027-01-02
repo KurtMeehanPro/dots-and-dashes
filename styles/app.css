@@ -253,6 +253,17 @@ header #actions .rate:has(select:enabled:hover) { border-color: currentColor }
 #studio #editor { padding: 10px 12px 12px; border-top: 1px solid #dee5df }
 /* WebKit can retain the previous grid row height after a textarea wraps. */
 #studio #editor .row, #studio #editor textarea { display: block }
+/* Measure at the narrowest desktop cap (Figures), including both outer
+   gutters and the studio border. Only the measurement pass uses this width. */
+#studio #editor[data-measuring] { max-width: calc(1050px - 2 * clamp(12px, 2vw, 32px) - 2px) }
+#studio #editor:not([data-measuring]) textarea { height: var(--field-height, auto) }
+/* On short screens keep playback controls visible while the fields scroll
+   out of the way. The status alone must not cover the active branch. */
+#studio[data-layout]:has(~ #transport.playing) { overflow: clip }
+#studio[data-layout]:has(~ #transport.playing) header {
+  position: sticky; top: 0; z-index: 2; background: inherit;
+}
+#studio[data-layout] ~ #transport.playing { position: static }
 #studio[data-layout] #filter #all { min-width: 39px }
 /* The Press key has a physical height floor even when the embedded tree shrinks. */
 #studio:is([data-layout=stacked], [data-layout=small]) #tree { padding-bottom: 16px }

@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const message = $('message'), speed = $('speed'), key = $('key'), caption = $('caption');
   const topPlay = $('top-play');
-  let toolbar = false;
+  let toolbar = false, playbackScroll = null;
   const tell = text => { $('status').textContent = text; };
   // Only the player follows the speed selector. Recognition stays at 1×.
   const hand = MorseInteraction.create({ onEvent: inputEvent });
@@ -62,6 +62,11 @@
     $('copy').disabled = $('share').disabled = $('send').disabled = !ready || busy || incomplete;
     $('spacebar').disabled = !canCompose() || !valid || message.value.length >= MorseShare.MAX_TEXT;
     speed.disabled = sending;
+    if (!sending && playbackScroll !== null) {
+      // Restore the toolbar when it unpins, unless the user has scrolled away.
+      if (toolbar && window.scrollY === playbackScroll) $('studio').scrollIntoView({ block: 'start' });
+      playbackScroll = null;
+    }
     $('transport').classList.toggle('playing', sending);
     $('clear').disabled = !message.value && !busy && !incomplete &&
       !$('path').textContent && category === 'all';
@@ -71,7 +76,7 @@
     $('link').hidden = true;
     $('link').value = '';
   }
-  function refresh() {
+  function refresh(appending = false) {
     invalidateCopy();
     played = false;
     cursor = 0;
@@ -90,6 +95,10 @@
     message.setAttribute('aria-invalid', String(!valid));
     $('validation').textContent = error;
     $('notation').value = encoded.notation;
+    if (toolbar && appending) {
+      // A key or tree tap must not move the next target out from under the pointer.
+      for (const field of [message, $('notation')]) field.scrollTop = field.scrollHeight;
+    } else sizeFields();
     tell('');
     controls();
   }
@@ -104,7 +113,7 @@
     }
     gap = false;
     message.value = addSpace ? value + ' ' : value;
-    refresh();
+    refresh(true);
     if (addSpace) tell('Space added.');
     return true;
   }
@@ -292,6 +301,14 @@
       countPlayback();
     }
     $($('bunker').hidden ? 'studio' : 'scene').scrollIntoView({ block: 'start' });
+    if (toolbar && host === document.body) {
+      // Reveal the lower branch without scrolling past the original tree position.
+      const overflow = $('tree').getBoundingClientRect().bottom - window.innerHeight;
+      if (overflow > 0) {
+        window.scrollBy(0, Math.min(overflow, $('editor').getBoundingClientRect().height));
+        playbackScroll = window.scrollY;
+      }
+    }
   }
   function togglePlayback(button, event) {
     if (button.disabled || document.hidden || event?.defaultPrevented) return;
@@ -304,12 +321,28 @@
   $('play').onclick = event => togglePlayback($('play'), event);
   if (topPlay) topPlay.onclick = event => togglePlayback(topPlay, event);
   $('stop').onclick = () => { stop(); tell('Stopped.'); };
+  // Reserve the wrapped height on edits and host resizes, never mid-morph.
+  // Read both native textarea heights in one layout pass before painting.
+  function sizeFields() {
+    if (!toolbar) return;
+    const editor = $('editor'), fields = [message, $('notation')];
+    editor.dataset.measuring = '';
+    const heights = fields.map(field => field.getBoundingClientRect().height);
+    delete editor.dataset.measuring;
+    fields.forEach((field, i) => field.style.setProperty('--field-height', heights[i] + 'px'));
+  }
+
   // Measure the outer host, never the animated width of a category.
   // WebKit can scale container-query thresholds differently at page zoom.
   const host = $('studio').closest('main').parentElement;
+  let fieldWidth;
   function sizeToolbar() {
     if (!toolbar) return;
     const width = host.clientWidth;
+    if (width !== fieldWidth) {
+      fieldWidth = width;
+      sizeFields();
+    }
     const layout = width >= 1040 ? 'wide' : width >= 900 ? 'medium' :
       width >= 726 ? 'compact' : width >= 520 ? 'stacked' : 'small';
     if ($('studio').dataset.layout !== layout) $('studio').dataset.layout = layout;
@@ -327,10 +360,11 @@
     const actions = $('actions'), editor = $('editor');
     toolbar = desktop;
     if (desktop) {
-      sizeToolbar();
       $('filter').before(actions);
       actions.append($('clear'), $('copy'));
-      $('studio').append(editor);
+      $('tree').before(editor);
+      fieldWidth = undefined;
+      sizeToolbar();
     } else {
       delete $('studio').dataset.layout;
       $('transport').prepend(actions);
