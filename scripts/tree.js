@@ -126,18 +126,24 @@ function anchors({points},overview){
 }
 // In portrait the two first-mark branches can each use the full width.
 // Keep the bounds with the pose so redirects interpolate the same projection.
-function bounds({points}){
+function bounds({points},letters){
   const span=side=>{
     const xs=[...points.values()].filter(p=>p.code.startsWith(side)).map(p=>p.x);
     const lo=Math.min(...xs),hi=Math.max(...xs);
     return {center:(lo+hi)/2,width:hi-lo};
   };
   const dot=span('.'),dash=span('-');
-  return {dot:dot.center,dash:dash.center,width:Math.max(dot.width,dash.width)+72,
+  // After folding, center the two ABC forks on Press without moving the
+  // outer columns. Keep their offsets in the pose for reversals and redirects.
+  return {dot:dot.center,dash:dash.center,
+    dotShift:letters?dot.center-points.get('.').x:0,
+    dashShift:letters?dash.center-points.get('-').x:0,
+    width:Math.max(dot.width,dash.width)+72,
     rise:points.get('').y-Math.min(...[...points.values()].map(p=>p.y))};
 }
 function blend(a,b,mix){
   return {dot:mix(a.dot,b.dot),dash:mix(a.dash,b.dash),
+    dotShift:mix(a.dotShift,b.dotShift),dashShift:mix(a.dashShift,b.dashShift),
     width:mix(a.width,b.width),rise:mix(a.rise,b.rise)};
 }
 const instances=new WeakMap();
@@ -159,7 +165,7 @@ function mount(container,{onSelect,pressKey:key}={}){
   stage.prepend(key);
   port.append(stage);
   const layouts=filters.map((_,i)=>build(globalThis.Morse.root,i)),all=layouts[0].points;
-  layouts.forEach((layout,i)=>{anchors(layout,i===0);layout.bounds=bounds(layout);});
+  layouts.forEach((layout,i)=>{anchors(layout,i===0);layout.bounds=bounds(layout,i===1);});
   const svg=stage.querySelector('svg'),lines=svg.querySelector('.lines'),nodes=svg.querySelector('.nodes');
   const ink='#153547',teal='#006e64',red='#bc3f2b',gold='#ffc756',blue='#254ad2';
   const caps=[1760,1370,1050,1536];
@@ -232,12 +238,15 @@ function mount(container,{onSelect,pressKey:key}={}){
     if(fold){
       const upper=p.code[0]==='.',dir=upper?-1:1;
       const dx=fold.x-(upper?fold.dot:fold.dash);
+      const shift=upper?fold.dotShift:fold.dashShift;
       x+=dx;
       y=fold.y+dir*(fold.gap+(fold.root-y)*fold.unit);
       if(p.code.length===1){
+        x+=shift;
         u=fold.x;v=fold.y;
       }else{
         u+=dx;
+        if(p.code.length===2) u+=shift;
         v=fold.y+dir*(fold.gap+(fold.root-v)*fold.unit);
       }
     }
@@ -296,6 +305,8 @@ function mount(container,{onSelect,pressKey:key}={}){
       const gap=20/scale;
       fold={...box,x:w/2,y:h/2,root:y,gap,unit:(h/2-gap-36)/box.rise,
         halfKey:Math.max(50,38/scale),halfHeight:Math.max(21.5,22/scale)};
+      // A classic scrollbar can engage portrait CSS on a narrow desktop.
+      if(view.innerWidth>740) fold.dotShift=fold.dashShift=0;
       x=fold.x;y=fold.y;
     }else if(fit==='landscape'){
       // Use the full width on short screens. Only compress row spacing,
