@@ -1,5 +1,7 @@
 # Dots and Dashes
 
+For education and entertainment purposes only.
+
 An interactive browser-based explorer of International Morse code.
 
 ## Using the demo
