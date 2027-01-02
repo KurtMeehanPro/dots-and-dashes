@@ -119,7 +119,7 @@ test('phone controls wrap in reading order with 44px targets above both fields a
   {skip: process.platform !== 'darwin'}, () => {
     function phoneToolbar() {
       const rect = id => document.getElementById(id).getBoundingClientRect();
-      const items = [...document.querySelectorAll('header button, header select')].filter(el => el.offsetWidth);
+      const items = [...document.querySelectorAll('header button, header select, header a')].filter(el => el.offsetWidth);
       const rows = [];
       let previous;
       const fits = items.every(el => {
@@ -137,22 +137,67 @@ test('phone controls wrap in reading order with 44px targets above both fields a
           rect('message').bottom <= rect('notation').top && rect('notation').bottom <= rect('tree').top
       });
     }
+    const mobileOrder = [...order, 'info'];
     const rowCounts = [3, 2, 2, 2, 1];
     const results = runProbe(phoneToolbar, phones, 'WhenScrolling');
     for (const [i, result] of results.entries()) {
       assert.deepEqual(result.size, phones[i]);
       assert.equal(result.layout, 'mobile');
       assert.ok(result.fits && result.stacked, String(result.size));
-      assert.deepEqual(result.rows.flat(), order);
+      assert.deepEqual(result.rows.flat(), mobileOrder);
       assert.equal(result.rows.length, rowCounts[i], String(result.size));
-      assert.deepEqual(result.rows.at(-1).slice(-4), order.slice(-4));
+      assert.deepEqual(result.rows.at(-1).slice(-5), mobileOrder.slice(-5));
+    }
+  });
+
+test('mobile Info stays reachable in short playback and only replaces the analytics footer',
+  {skip: process.platform !== 'darwin'}, () => {
+    function disclosure() {
+      Object.defineProperty(document, 'hidden', {value: false});
+      const by = id => document.getElementById(id);
+      const info = by('info'), footer = document.querySelector('#transport + p');
+      function reachable() {
+        const r = info.getBoundingClientRect();
+        return r.width >= 44 && r.height >= 44 && !footer.offsetHeight &&
+          info.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      }
+      // At 710px the filters have exactly 44px each. The ABC marker must
+      // stay on the same line as its label.
+      const text = document.createRange();
+      text.selectNodeContents(by('letters'));
+      const abc = by('letters').getBoundingClientRect(), label = text.getBoundingClientRect();
+      const centered = Math.abs(label.top + label.height / 2 - abc.top - abc.height / 2) < 3;
+      const initial = reachable();
+      by('message').value = 'SOS';
+      by('message').dispatchEvent(new Event('input'));
+      by('mute').click();
+      by('play').click();
+      const playing = by('transport').classList.contains('playing') && reachable();
+      by('stop').click();
+      by('link').hidden = false;
+      const warning = by('privacy').offsetHeight > 0;
+      info.hidden = true;
+      const fallback = !info.offsetHeight && footer.offsetHeight > 0;
+      info.hidden = false;
+      const href = info.getAttribute('href');
+      info.removeAttribute('href');
+      const noLink = !info.offsetHeight && footer.offsetHeight > 0;
+      info.setAttribute('href', href);
+      by('filter').hidden = true;
+      const noFilter = !info.offsetHeight && footer.offsetHeight > 0;
+      return JSON.stringify({centered, initial, playing, warning, fallback, noLink, noFilter});
+    }
+    for (const result of runProbe(disclosure, [...phones, [430, 932], [710, 400], [932, 430]], 'WhenScrolling')) {
+      assert.deepEqual(result, {
+        centered: true, initial: true, playing: true, warning: true, fallback: true, noLink: true, noFilter: true
+      });
     }
   });
 
 test('desktop actions and categories form one evenly spaced row aligned with both fields',
   {skip: process.platform !== 'darwin'}, () => {
     function toolbar() {
-      const items = [...document.querySelectorAll('header button, header select')].filter(el => el.offsetWidth);
+      const items = [...document.querySelectorAll('header button, header select, header a')].filter(el => el.offsetWidth);
       const boxes = items.map(el => el.getBoundingClientRect());
       const [first] = boxes;
       const fields = ['message', 'notation'].map(id => document.getElementById(id).getBoundingClientRect());

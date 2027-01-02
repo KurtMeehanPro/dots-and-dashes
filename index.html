@@ -7,7 +7,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://km-analytics.kurt-meehan-pro.workers.dev/project-event; base-uri 'none'; form-action 'none'">
   <title>Dots and Dashes</title>
   <link rel="stylesheet" href="styles/app.css?v=55">
-  <link rel="stylesheet" href="styles/tree.css?v=55">
+  <link rel="stylesheet" href="styles/tree.css?v=80">
 </head>
 <body data-view="simple">
 <main>
@@ -21,6 +21,15 @@
           <button id="figures" aria-label="Figures" title="Figures" aria-pressed="false">123</button>
           <button id="signs" aria-label="Punctuation &amp; signs" title="Punctuation &amp; signs" aria-pressed="false">.?+</button>
         </div>
+        <a id="info" href="https://github.com/KurtMeehanPro/dots-and-dashes/blob/main/README.md#privacy--analytics"
+           target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"
+           aria-label="Privacy &amp; analytics" title="Privacy &amp; analytics">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2"/>
+            <circle cx="12" cy="7.6" r="1.4" fill="currentColor"/>
+            <path d="M12 11.5V17" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+          </svg>
+        </a>
       </div>
     </header>
     <div id="tree" aria-label="Morse decision tree" role="group"></div>

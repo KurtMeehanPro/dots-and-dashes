@@ -133,13 +133,31 @@ main #studio[data-layout=mobile] header {
 #studio[data-layout=mobile] #spacebar svg { display: none }
 #studio[data-layout=mobile] #spacebar::before { content: "spc"; font: 650 16px system-ui }
 #studio[data-layout=mobile] header #filter { flex: 4 0 min(100%, 236px); min-width: 0 }
-#studio[data-layout=mobile] #filter .categories { width: 100%; flex-wrap: wrap }
-#studio[data-layout=mobile] #filter button { flex-basis: min(54px, 45%) }
+/* Four 44px filters and three gaps leave room for Info in the same 236px. */
+#studio[data-layout=mobile] #filter .categories { flex: 1 0 min(100%, 188px); flex-wrap: wrap }
+#studio[data-layout=mobile] #filter button { padding-inline: 1px }
+#studio[data-layout=mobile] #filter button:not(#all)::before { margin-right: .125rem }
+#studio[data-layout=mobile] #filter #all { min-width: 44px }
+#info { display: none }
+#studio[data-layout=mobile] #info[href] {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  min-height: 44px;
+  border: 1px solid #cdd5d0;
+  border-radius: 9px;
+  background: white;
+  color: var(--teal);
+}
+#studio[data-layout=mobile] #info:hover { border-color: currentColor }
+/* Keep the disclosure if the tree or its toolbar fails to mount. */
+#studio[data-layout=mobile]:has(#filter:not([hidden])):has(#info[href]:not([hidden])) ~ #transport + p { display: none }
 #studio[data-layout=mobile] #editor { --gap: 5px; --control-height: 44px; padding: 0 6px 6px; border-top: 0 }
 #studio[data-layout=mobile] #editor textarea { font-size: 16px; padding: 8px 10px; max-height: 6rem }
 #studio[data-layout=mobile] header :focus-visible,
 #studio[data-layout=mobile] .rate:has(:focus-visible) { outline-offset: -3px }
 /* Short playback viewports can reclaim space from disabled controls. */
-#studio[data-layout=mobile][data-short] #filter,
+#studio[data-layout=mobile][data-short] #filter { display: contents }
+#studio[data-layout=mobile][data-short] #filter .categories,
 #studio[data-short=controls] #actions :disabled,
 #studio[data-short=controls] #actions .rate { display: none }
