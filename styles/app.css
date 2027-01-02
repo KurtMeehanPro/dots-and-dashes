@@ -60,14 +60,6 @@ body[data-view=simple] { --transport-columns: 7 }
   padding-inline: .25rem 1.25rem;
   background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23142f40' stroke-width='2'/%3E%3C/svg%3E") no-repeat right .65rem center;
 }
-/* Seven equal columns leave only 134px for the longest label in Figures. */
-@media (min-width: 68rem) and ((min-height: 541px) or (min-width: 1101px)) {
-  body[data-view=simple] #transport #send {
-    white-space: nowrap;
-    padding-inline: .25rem;
-    letter-spacing: -.015em;
-  }
-}
 @media (forced-colors: active) {
   #transport #speed { appearance: auto; background-image: none; padding-inline: .25rem }
 }
@@ -90,7 +82,7 @@ body[data-view=bunker] { background: #121918; color: #fff6dd; max-width: 1400px 
 #caption:empty { display: none }
 @media (max-width: 68rem) {
   body[data-view=simple] { --transport-columns: 3 }
-  #send { grid-column: 2 }
+  #transport #send { grid-column: 2 }
 }
 @media (max-width: 58rem) {
   #transport .row { grid-template-columns: repeat(3, minmax(0, var(--control-width))) }
@@ -101,7 +93,7 @@ body[data-view=bunker] { background: #121918; color: #fff6dd; max-width: 1400px 
   #transport #speed { background-position: right .375rem center; background-size: .625rem; padding-inline: .125rem 1.125rem; letter-spacing: -.035em }
 }
 @media (max-width: 24rem) {
-  #send { grid-column: 1 / -1; justify-self: center; max-width: calc((100% - var(--gap)) / 2) }
+  #transport #send { grid-column: 1 / -1; justify-self: center; max-width: calc((100% - var(--gap)) / 2) }
   #transport .row { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   #editor { --control-width: 7.25rem }
   #transport button { font-size: 1rem }
@@ -189,3 +181,99 @@ body[data-view=bunker] { background: #121918; color: #fff6dd; max-width: 1400px 
   [data-view=bunker] #transport #speed { padding-right: 1rem; background-position: right .25rem center }
   [data-view=bunker] main > p { grid-area: 4 / 1 / auto / -1 }
 }
+
+/* The editor header holds the same native controls as the mobile transport.
+   Only the desktop window changes layout. The card itself sets the breakpoints. */
+#actions .rate { display: contents }
+#transport :is(svg, #multiplier, #send img), #editor button svg,
+header #actions button span { display: none }
+/* The disclosure's line box already leaves 2px below its last visible row. */
+body.tree-desktop:has(> main > #studio[data-layout]) {
+  padding-bottom: calc(clamp(12px, 2vw, 32px) - 2px);
+}
+/* When embedded, the containing block already supplies the outer gutter. */
+body[data-view=simple] main:has(.tree-stage):not(body > main) { max-width: var(--tree-cap, 1760px) }
+#studio[data-layout] header {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: center;
+}
+#studio[data-layout] h1 { font-size: 1.5rem }
+#studio[data-layout] #filter {
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 10px;
+  margin: 0;
+}
+#studio[data-layout] #top-play { display: none }
+header #actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr) minmax(70px, 1.45fr) 1fr minmax(58px, 1.4fr) 1fr 1.65fr 1fr 1fr;
+  width: 100%;
+  max-width: 39rem;
+  justify-self: end;
+  gap: 5px;
+}
+header #actions :is(button, .rate) {
+  display: flex;
+  position: relative;
+  justify-content: center;
+  align-items: center;
+  min-height: 39px;
+  min-width: 0;
+  padding: 0;
+}
+header #actions svg { flex: none; pointer-events: none }
+header #actions svg[width="24"] { width: 22px; height: 22px }
+#play[aria-label="Pause"] svg:first-child, #play:not([aria-label="Pause"]) svg:nth-child(2),
+#mute[aria-pressed=true] svg:first-child, #mute[aria-pressed=false] svg:nth-child(2) { display: none }
+header #spacebar svg { max-width: 94% }
+header #clear { color: #a63722 }
+header #send img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 8px;
+  pointer-events: none;
+}
+/* Keep the native picker and its full accessible option names. */
+header #actions .rate {
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+  font-size: .9375rem;
+  font-weight: 650;
+}
+header #speed { position: absolute; inset: -1px; width: calc(100% + 2px); min-height: 0; height: calc(100% + 2px); opacity: 0; padding: 0 }
+header .rate:has(select:focus-visible) { outline: 3px solid #376ae4; outline-offset: 3px }
+header .rate:has(select:disabled) { opacity: .49 }
+header #actions .rate:has(select:enabled:hover) { border-color: currentColor }
+#studio #editor { padding: 10px 12px 12px; border-top: 1px solid #dee5df }
+/* WebKit can retain the previous grid row height after a textarea wraps. */
+#studio #editor .row, #studio #editor textarea { display: block }
+#studio[data-layout] #filter #all { min-width: 39px }
+/* The Press key has a physical height floor even when the embedded tree shrinks. */
+#studio:is([data-layout=stacked], [data-layout=small]) #tree { padding-bottom: 16px }
+#studio[data-layout] ~ #transport:has(#status:empty):has(#link[hidden]) { display: none }
+#studio[data-layout]:not([data-layout=wide]) header {
+  grid-template-columns: minmax(0, 1fr) max-content;
+}
+#studio[data-layout]:not([data-layout=wide]) h1 { grid-column: 1 / -1 }
+#studio[data-layout]:not([data-layout=wide]) #actions { max-width: none }
+#studio[data-layout]:is([data-layout=compact], [data-layout=stacked], [data-layout=small]) #filter {
+  gap: 4px;
+  padding-inline-start: 7px;
+}
+#studio[data-layout]:is([data-layout=compact], [data-layout=stacked], [data-layout=small]) #filter button { padding-inline: 5px }
+#studio[data-layout]:is([data-layout=compact], [data-layout=stacked], [data-layout=small]) #actions { gap: 4px }
+#studio[data-layout]:is([data-layout=stacked], [data-layout=small]) header { grid-template-columns: minmax(0, 1fr) }
+#studio:is([data-layout=stacked], [data-layout=small]) #filter {
+  justify-self: center;
+  border: none;
+  padding: 0;
+}
+#studio[data-layout=small] #actions { grid-template-columns: repeat(20, minmax(0, 1fr)) }
+#studio[data-layout=small] #actions > * { grid-column: span 4 }
+#studio[data-layout=small] #actions > :nth-child(-n+4) { grid-column: span 5 }

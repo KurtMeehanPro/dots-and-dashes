@@ -264,7 +264,7 @@ function mount(container,{onSelect,pressKey:key}={}){
     const px=cached?cap-desktop.inset:Math.max(1,port.clientWidth);
     const fit=!cached&&view.getComputedStyle?.(port).getPropertyValue('--tree-fit').trim();
     if(!moving){
-      const available=doc.body.clientWidth||view.innerWidth;
+      const available=shell.parentElement?.clientWidth||doc.body.clientWidth||view.innerWidth;
       desktop=!fit&&available&&px>1?{available,inset:Math.min(available,cap)-px}:null;
     }
     let scale=px/w,top=0;
@@ -605,9 +605,15 @@ function mount(container,{onSelect,pressKey:key}={}){
     if(!request&&!disposed&&port.clientWidth) size();
   };
   view.addEventListener('resize',resized);
+  function fitIdleTree(){
+    if(!disposed&&!request&&port.clientWidth) size();
+  }
   const observer=new view.ResizeObserver(()=>{
-    if(disposed||request||!port.clientWidth) return;
-    size();
+    if(disposed||request) return;
+    // An embedded editor also observes its host. Do not change the host's
+    // height during the same resize delivery. Keep standalone sizing immediate.
+    if(shell.parentElement&&shell.parentElement!==doc.body) view.requestAnimationFrame(fitIdleTree);
+    else fitIdleTree();
   });
   function dispose(){
     if(disposed) return;

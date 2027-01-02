@@ -12,7 +12,7 @@ function page(hash = '', protocol = 'https:', prefill = '', renderTree = false, 
   function target() {
     const listeners = {};
     return {
-      dataset: {}, classList: { toggle() {} }, value: '', disabled: false, hidden: false, textContent: '',
+      dataset: {}, classList: { toggle() {}, contains() { return false; } }, value: '', disabled: false, hidden: false, textContent: '',
       addEventListener(k, fn) { (listeners[k] ??= []).push(fn); },
       fire(k, e = {}) { for (const f of listeners[k] || []) f(e); },
       setAttribute(k, v) { this[k] = v; },
@@ -31,6 +31,7 @@ function page(hash = '', protocol = 'https:', prefill = '', renderTree = false, 
   const w = target();
   w.window = w;
   w.document = Object.assign(target(), {body: target(), getElementById: id => ids[id]});
+  ids.studio.closest = () => ({parentElement: w.document.body});
   w.location = { hash, protocol, origin: 'https://example.invalid', pathname: '/dots/' };
   w.navigator = { clipboard: { async writeText(s) { copied.push(s); } } };
   w.performance = { now: () => time };
@@ -138,7 +139,7 @@ for (const speed of [1, 0.5, 0.25]) {
     p.tick(7 * u); assert.equal(p.ids.hand.dataset.down, 'true');
     p.tick(3 * u - 1); assert.equal(p.ids.caption.textContent, 'E');
     p.tick(1); assert.equal(p.ids.caption.textContent, 'E T');
-    assert.equal(p.ids.play.textContent, 'Replay');
+    assert.equal(p.ids['play-label'].textContent, 'Replay');
     p.click('play'); p.tick(9 * u); p.click('stop'); p.tick(5000);
     assert.equal(p.ids.caption.textContent, 'E');
     assert.equal(p.ids.hand.dataset.down, 'false');
@@ -196,9 +197,9 @@ test('paired editor actions and transport order in both views', () => {
     .map(([, name]) => name).filter(name => !p.ids[name].hidden);
   assert.deepEqual(controls('editor'), ['message', 'clear', 'notation', 'copy']);
   assert.match(section('editor'), /id="notation"[^>]*\breadonly\b/);
-  assert.match(section('transport'), /id="send"[^>]*>Send it, Sparks!<\/button>/);
+  assert.match(section('transport'), /id="send"[^>]*aria-label="Send it, Sparks!"/);
   assert.match(section('transport'), /id="speed"[^>]*aria-label="Playback speed"/);
-  assert.match(section('transport'), /<button id="spacebar"[^>]*>Spacebar<\/button>/);
+  assert.match(section('transport'), /<button id="spacebar"[^>]*aria-label="Spacebar"/);
   const common = ['play', 'stop', 'speed', 'mute'];
   assert.deepEqual(controls('transport'), [...common, 'spacebar', 'share', 'send']);
   p.type('SOS'); p.click('send');
@@ -356,7 +357,7 @@ for (const view of ['simple', 'bunker']) {
       assert.equal(ids.status.textContent.includes('Invalid'), !!hash && !valid);
       assert.ok(ids.bunker.hidden && !ids.editor.hidden && !ids.studio.hidden);
       assert.equal(ids.hand.dataset.down, 'false');
-      assert.equal(ids.play.textContent, 'Play');
+      assert.equal(ids['play-label'].textContent, 'Play');
       assert.equal(p.traces.at(-1), '');
       for (const id of ['path', 'meaning', 'caption']) assert.equal(ids[id].textContent, '');
       for (const id of ['play', 'copy', 'share', 'send']) assert.equal(ids[id].disabled, !valid);
@@ -1074,4 +1075,94 @@ test('header activation respects validity, manual keying, tree previews and trus
   p.check('page_view');
   p.top({detail:0}); p.top({pointerType:'touch'}); p.top({detail:0});
   p.check('page_view', 'playback_start');
+});
+
+// Emulate the responsive host without replacing either playback controller.
+function desktopPage() {
+  const p = measured({hash:'#dd1.11.TE'}), {ids, w} = p;
+  const body = w.document.body;
+  let desktop = false;
+  body.classList.contains = name => name === 'tree-desktop' && desktop;
+  for (const el of Object.values(ids)) {
+    el.before = el.after = el.prepend = el.append = () => {};
+    el.contains = target => target === el;
+    el.focus = () => { if (!el.disabled) w.document.activeElement = el; };
+  }
+  p.resize = (width, isDesktop = true) => {
+    desktop = isDesktop;
+    body.clientWidth = width;
+    w.fire('resize');
+  };
+  p.resize(1440);
+  return p;
+}
+
+test('desktop reuses the existing controls, before the categories and beneath the tree', () => {
+  const p = desktopPage(), {ids} = p;
+  p.resize(390, false);
+  const moves = [];
+  ids.filter.before = el => moves.push(el);
+  ids.actions.append = (...els) => moves.push(...els);
+  ids.studio.append = el => moves.push(el);
+  p.resize(1280); p.resize(1120);
+  assert.deepEqual(moves, [ids.actions, ids.clear, ids.copy, ids.editor]);
+  assert.equal(ids.studio.dataset.layout, 'wide');
+  p.resize(760);
+  assert.equal(ids.studio.dataset.layout, 'compact');
+  assert.equal(moves.length, 4);
+  p.click('send');
+  assert.ok(!ids.bunker.hidden && !ids.studio.dataset.layout);
+  assert.equal(p.sounds(), 0);
+  p.click('back');
+  assert.equal(ids.studio.dataset.layout, 'compact');
+  assert.equal(ids.message.value, 'TE');
+  p.check();
+});
+
+test('desktop pause, resume, replay and stop retain timing and count only fresh starts', () => {
+  const p = desktopPage(), {ids} = p;
+  p.show(); p.play(); p.tick(200);
+  assert.equal(ids.play['aria-label'], 'Pause');
+  p.play({detail:0}); p.tick(3000);
+  assert.equal(ids.play['aria-label'], 'Resume');
+  assert.ok(ids.copy.disabled && ids.speed.disabled && ids.send.disabled);
+  p.play(); p.tick(399);
+  assert.equal(ids.caption.textContent, '');
+  p.tick(1);
+  assert.equal(ids.caption.textContent, 'T');
+  p.tick(800); // At 0.5× the character gap and final dot take 600 + 200 ms.
+  assert.equal(ids.play['aria-label'], 'Replay');
+  p.play(); p.click('stop');
+  assert.ok(ids.stop.disabled && !ids.play.disabled);
+  p.check('page_view', 'playback_start', 'playback_start');
+});
+
+test('paused playback keeps keyboard focus when the visible Play control changes', () => {
+  const p = desktopPage(), {ids, w} = p;
+  ids.play.focus(); p.play(); p.tick(100); p.play();
+  p.resize(390, false);
+  assert.ok(ids.play.disabled);
+  assert.equal(w.document.activeElement, ids['top-play']);
+  assert.equal(ids['top-play']['aria-label'], 'Resume');
+  p.resize(1280);
+  assert.equal(w.document.activeElement, ids.play);
+  assert.equal(ids.play['aria-label'], 'Resume');
+  p.play(); p.tick(500);
+  assert.equal(ids.caption.textContent, 'T');
+  p.check('playback_start');
+});
+
+test('toolbar multiplier and sound state follow native changes and incoming links', async () => {
+  const p = desktopPage(), {ids} = p;
+  assert.equal(ids.multiplier.textContent, '0.5×');
+  assert.equal(ids.mute['aria-pressed'], 'true');
+  ids.speed.value = '0.25'; ids.speed.onchange(); p.click('mute');
+  assert.equal(ids.multiplier.textContent, '0.25×');
+  assert.equal(ids.mute['aria-pressed'], 'false');
+  await p.click('share');
+  assert.equal(new URL(p.copied[0]).hash, '#dd1.00.TE');
+  p.navigate('#dd1.21.NEW');
+  assert.equal(ids.multiplier.textContent, '1×');
+  assert.equal(ids.mute['aria-pressed'], 'true');
+  p.check();
 });
