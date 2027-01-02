@@ -193,10 +193,14 @@ body.tree-desktop:has(> main > #studio[data-layout]) {
 }
 /* When embedded, the containing block already supplies the outer gutter. */
 body[data-view=simple] main:has(.tree-stage):not(body > main) { max-width: var(--tree-cap, 1760px) }
-#studio[data-layout] header {
+/* Use one gap across actions and categories, including the join after Clear. */
+main #studio[data-layout] header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
-  align-items: center;
+  grid-template-columns: minmax(0, 39rem) max-content;
+  justify-content: start;
+  align-items: stretch;
+  padding-inline: 12px;
+  gap: 5px;
 }
 /* Keep the page heading available to screen readers on desktop. */
 #studio[data-layout] h1 {
@@ -207,19 +211,22 @@ body[data-view=simple] main:has(.tree-stage):not(body > main) { max-width: var(-
   clip-path: inset(50%);
   white-space: nowrap;
 }
-#studio[data-layout] #filter {
-  border-inline-start: 1px solid var(--line);
-  padding-inline-start: 10px;
+#studio[data-layout] header #filter {
+  display: flex;
+  justify-self: start;
+  align-items: stretch;
+  gap: inherit;
+  width: auto;
   margin: 0;
 }
+#studio[data-layout] #filter .categories { display: flex }
 #studio[data-layout] #top-play { display: none }
 header #actions {
   display: grid;
+  align-items: stretch;
   grid-template-columns: repeat(3, 1fr) minmax(70px, 1.45fr) 1fr minmax(58px, 1.4fr) repeat(3, 1fr);
   width: 100%;
-  max-width: 39rem;
-  justify-self: start;
-  gap: 5px;
+  gap: inherit;
 }
 header #actions :is(button, .rate) {
   display: flex;
@@ -268,19 +275,9 @@ header #actions .rate:has(select:enabled:hover) { border-color: currentColor }
 /* The Press key has a physical height floor even when the embedded tree shrinks. */
 #studio:is([data-layout=stacked], [data-layout=small]) #tree { padding-bottom: 16px }
 #studio[data-layout] ~ #transport:has(#status:empty):has(#link[hidden]) { display: none }
-#studio[data-layout]:not([data-layout=wide]) #actions { max-width: none }
-#studio[data-layout]:is([data-layout=compact], [data-layout=stacked], [data-layout=small]) #filter {
-  gap: 4px;
-  padding-inline-start: 7px;
-}
+#studio[data-layout]:is([data-layout=compact], [data-layout=stacked], [data-layout=small]) header { gap: 4px }
 #studio[data-layout]:is([data-layout=compact], [data-layout=stacked], [data-layout=small]) #filter button { padding-inline: 5px }
-#studio[data-layout]:is([data-layout=compact], [data-layout=stacked], [data-layout=small]) #actions { gap: 4px }
 #studio[data-layout]:is([data-layout=stacked], [data-layout=small]) header { grid-template-columns: minmax(0, 1fr) }
-#studio:is([data-layout=stacked], [data-layout=small]) #filter {
-  justify-self: center;
-  border: none;
-  padding: 0;
-}
 #studio[data-layout=small] #actions { grid-template-columns: repeat(20, minmax(0, 1fr)) }
 #studio[data-layout=small] #actions > * { grid-column: span 4 }
 #studio[data-layout=small] #actions > :nth-child(-n+4) { grid-column: span 5 }

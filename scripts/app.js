@@ -343,8 +343,11 @@
       fieldWidth = width;
       sizeFields();
     }
+    // The desktop page still fits one row with a classic scrollbar.
+    // Keep the existing wrap point for independently sized embeds.
+    const oneRow = host === document.body || width >= 726;
     const layout = width >= 1040 ? 'wide' : width >= 900 ? 'medium' :
-      width >= 726 ? 'compact' : width >= 520 ? 'stacked' : 'small';
+      oneRow ? 'compact' : width >= 520 ? 'stacked' : 'small';
     if ($('studio').dataset.layout !== layout) $('studio').dataset.layout = layout;
   }
   if (host !== document.body) {
@@ -362,7 +365,7 @@
     if (desktop) {
       $('filter').before(actions);
       actions.prepend($('send'));
-      actions.append($('clear'), $('copy'));
+      actions.append($('copy'), $('clear'));
       $('tree').before(editor);
       fieldWidth = undefined;
       sizeToolbar();
