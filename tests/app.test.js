@@ -432,7 +432,8 @@ function installSvg(w, ids) {
   ids.tree.append = stage => { ids.tree.stage = stage; };
   ids.key.before = () => {};
   doc.defaultView = w;
-  doc.createComment = doc.createElementNS = element;
+  doc.createComment = element;
+  doc.createElementNS = (_, localName) => Object.assign(element(), {localName});
   doc.createElement = () => ({
     style: element().style, prepend() {},
     querySelector() { return svg; }
@@ -1323,4 +1324,75 @@ test('toolbar multiplier and sound state follow native changes and incoming link
   assert.equal(ids.multiplier.textContent, '1×');
   assert.equal(ids.mute['aria-pressed'], 'true');
   p.check();
+});
+
+// The real renderer supplies these SVG elements. Retain shape names rather than
+// inferring dots and dashes from the path IDs that the test needs to verify.
+function settledMap({tree, key}) {
+  const visible = e => e.style.display !== 'none' && e.style.opacity !== 0 && e.style.opacity !== '0';
+  const [x, y, width, height] = tree.svg.viewBox.split(' ').map(Number);
+  const root = [x + width * parseFloat(key.style.left) / 100, y + height * parseFloat(key.style.top) / 100];
+  const edges = tree.lines.filter(visible).map(g => {
+    const [path, backing, mark] = g.children;
+    assert.equal(g.children.length, 3);
+    assert.equal(path.localName, 'path');
+    assert.equal(backing.class, 'backing');
+    assert.ok(visible(path) && visible(mark));
+    const coords = path.d.slice(1).split(/ H| L| /).map(Number);
+    assert.ok(coords.length === 4 || coords.length === 5);
+    const via = coords.length === 5 ? [coords[2], coords[1]] : null;
+    const box = mark.localName === 'circle' ?
+      [mark.cx - mark.r, mark.cy - mark.r, 2 * mark.r, 2 * mark.r] :
+      [mark.x, mark.y, mark.width, mark.height].map(Number);
+    return {tag: g['data-path'], from: coords.slice(0, 2), via, to: coords.slice(-2), shape: mark.localName, box};
+  });
+  const nodes = tree.nodes.filter(visible).map(g => {
+    const at = g.transform.slice(7, -1).split(' ').slice(-2).map(Number);
+    const children = g.children.filter(visible);
+    return {tag: g['data-code'], at, role: g.role, tab: g.tabindex, aria: g['aria-label'],
+      title: children.find(c => c.localName === 'title').textContent,
+      glyphs: children.filter(c => c.localName === 'text').map(c => c.textContent),
+      color: children.find(c => c.localName === 'rect' && c.class !== 'ring')?.fill};
+  });
+  return {root, nodes, edges};
+}
+
+const {checkMap} = require('./static-map/check.js');
+const {filters} = require('./static-map/itu.js');
+
+for (const [fit, width, height] of [['desktop', 1440, 568], ['portrait', 308, 435], ['landscape', 556, 210]]) {
+  test('settled ' + fit + ' paths and labels match ITU in every filter', () => {
+    const p = page('', 'file:', '', true, w => {
+      const port = w.document.getElementById('tree');
+      port.clientWidth = width;
+      port.clientHeight = height;
+      w.getComputedStyle = () => ({getPropertyValue: () => fit === 'desktop' ? '' : fit});
+    });
+    for (const filter of [...filters, 'all']) {
+      p.click(filter);
+      checkMap(settledMap(p.ids), filter);
+    }
+  });
+}
+
+test('the independent map check rejects corrupted observations', () => {
+  const map = settledMap(page('', 'file:', '', true).ids);
+  checkMap(map, 'all');
+  const mutations = {
+    'wrong marker': m => { m.edges[0].shape = 'rect'; },
+    'invisible dot': m => { m.edges[0].box[2] = 0; },
+    'missing junction': m => m.edges.splice(m.edges.findIndex(e => e.tag === '......'), 1),
+    'disconnected': m => { m.edges[0].from[0] += 20; },
+    'moved signal': m => { m.edges[0].box[1] += 50; },
+    'duplicate': m => { m.edges[1] = m.edges[0]; },
+    'wrong glyph': m => { m.nodes[0].glyphs = ['T']; },
+    'missing alias': m => m.nodes.find(n => n.tag === '-.-').glyphs.pop(),
+    'wrong category': m => { m.nodes[0].color = 'red'; },
+    'wrong speech': m => { m.nodes[0].aria = 'dash'; }
+  };
+  for (const [name, mutate] of Object.entries(mutations)) {
+    const copy = structuredClone(map);
+    mutate(copy);
+    assert.throws(() => checkMap(copy, 'all'), assert.AssertionError, name);
+  }
 });
