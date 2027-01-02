@@ -185,7 +185,7 @@ body[data-view=bunker] { background: #121918; color: #fff6dd; max-width: 1400px 
 /* The editor header holds the same native controls as the mobile transport.
    Only the desktop window changes layout. The card itself sets the breakpoints. */
 #actions .rate { display: contents }
-#transport :is(svg, #multiplier, #send img), #editor button svg,
+#transport :is(svg, #multiplier), #editor button svg,
 header #actions button span { display: none }
 /* The disclosure's line box already leaves 2px below its last visible row. */
 body.tree-desktop:has(> main > #studio[data-layout]) {
@@ -195,10 +195,18 @@ body.tree-desktop:has(> main > #studio[data-layout]) {
 body[data-view=simple] main:has(.tree-stage):not(body > main) { max-width: var(--tree-cap, 1760px) }
 #studio[data-layout] header {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  grid-template-columns: minmax(0, 1fr) max-content;
   align-items: center;
 }
-#studio[data-layout] h1 { font-size: 1.5rem }
+/* Keep the page heading available to screen readers on desktop. */
+#studio[data-layout] h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 #studio[data-layout] #filter {
   border-inline-start: 1px solid var(--line);
   padding-inline-start: 10px;
@@ -207,10 +215,10 @@ body[data-view=simple] main:has(.tree-stage):not(body > main) { max-width: var(-
 #studio[data-layout] #top-play { display: none }
 header #actions {
   display: grid;
-  grid-template-columns: repeat(2, 1fr) minmax(70px, 1.45fr) 1fr minmax(58px, 1.4fr) 1fr 1.65fr 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr) minmax(70px, 1.45fr) 1fr minmax(58px, 1.4fr) repeat(3, 1fr);
   width: 100%;
   max-width: 39rem;
-  justify-self: end;
+  justify-self: start;
   gap: 5px;
 }
 header #actions :is(button, .rate) {
@@ -228,15 +236,7 @@ header #actions svg[width="24"] { width: 22px; height: 22px }
 #mute[aria-pressed=true] svg:first-child, #mute[aria-pressed=false] svg:nth-child(2) { display: none }
 header #spacebar svg { max-width: 94% }
 header #clear { color: #a63722 }
-header #send img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  border-radius: 8px;
-  pointer-events: none;
-}
+header #send { background: white; color: inherit }
 /* Keep the native picker and its full accessible option names. */
 header #actions .rate {
   gap: 4px;
@@ -263,15 +263,11 @@ header #actions .rate:has(select:enabled:hover) { border-color: currentColor }
 #studio[data-layout]:has(~ #transport.playing) header {
   position: sticky; top: 0; z-index: 2; background: inherit;
 }
-#studio[data-layout] ~ #transport.playing { position: static }
+#studio[data-layout] ~ #transport.playing { position: static; grid-area: auto }
 #studio[data-layout] #filter #all { min-width: 39px }
 /* The Press key has a physical height floor even when the embedded tree shrinks. */
 #studio:is([data-layout=stacked], [data-layout=small]) #tree { padding-bottom: 16px }
 #studio[data-layout] ~ #transport:has(#status:empty):has(#link[hidden]) { display: none }
-#studio[data-layout]:not([data-layout=wide]) header {
-  grid-template-columns: minmax(0, 1fr) max-content;
-}
-#studio[data-layout]:not([data-layout=wide]) h1 { grid-column: 1 / -1 }
 #studio[data-layout]:not([data-layout=wide]) #actions { max-width: none }
 #studio[data-layout]:is([data-layout=compact], [data-layout=stacked], [data-layout=small]) #filter {
   gap: 4px;

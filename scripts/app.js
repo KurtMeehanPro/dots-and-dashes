@@ -361,6 +361,7 @@
     toolbar = desktop;
     if (desktop) {
       $('filter').before(actions);
+      actions.prepend($('send'));
       actions.append($('clear'), $('copy'));
       $('tree').before(editor);
       fieldWidth = undefined;
@@ -368,6 +369,7 @@
     } else {
       delete $('studio').dataset.layout;
       $('transport').prepend(actions);
+      $('share').after($('send'));
       $('message').after($('clear'));
       $('notation').after($('copy'));
       $('studio').after(editor);
