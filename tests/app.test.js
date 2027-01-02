@@ -1122,18 +1122,19 @@ test('desktop places the single Sparks shortcut first and restores its mobile or
   p.check('playback_start');
 });
 
-test('Sparks uses one decorative bolt and keeps its name and mobile text', () => {
+test('Sparks uses one solid decorative bolt and keeps its name and mobile text', () => {
   const button = html.match(/<button id="send"[^>]*>[\s\S]*?<\/button>/g);
   assert.equal(button.length, 1);
   assert.match(button[0], /aria-label="Send it, Sparks!"/);
   assert.match(button[0], /<svg [^>]*aria-hidden="true"[^>]*focusable="false"/);
-  assert.match(button[0], /stroke="currentColor"/);
+  assert.match(button[0], /<path fill="currentColor"/);
+  assert.equal(button[0].match(/<path /g).length, 1);
   assert.match(button[0], /<span>Send it, Sparks!<\/span>/);
   assert.doesNotMatch(button[0], /<img/);
   assert.match(html, /<title>Dots and Dashes<\/title>/);
 });
 
-test('desktop places actions before categories and the full editor before the tree', () => {
+test('desktop puts Copy then Clear before the categories and the editor before the tree', () => {
   const p = desktopPage(), {ids} = p;
   p.resize(390, false);
   const moves = [];
@@ -1141,7 +1142,7 @@ test('desktop places actions before categories and the full editor before the tr
   ids.actions.append = (...els) => moves.push(...els);
   ids.tree.before = el => moves.push(el);
   p.resize(1280); p.resize(1120);
-  assert.deepEqual(moves, [ids.actions, ids.clear, ids.copy, ids.editor]);
+  assert.deepEqual(moves, [ids.actions, ids.copy, ids.clear, ids.editor]);
   assert.equal(ids.studio.dataset.layout, 'wide');
   p.resize(760);
   assert.equal(ids.studio.dataset.layout, 'compact');
