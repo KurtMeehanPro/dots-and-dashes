@@ -12,19 +12,29 @@ An interactive browser-based explorer of International Morse code.
 
 Messages are limited to 250 characters. Shared links contain the message and playback settings: anyone with the link can read the message. A shared link does not start playback automatically. The demo uses ordinary browser APIs; no account is needed.
 
-## Anonymous counts
+## Privacy & Analytics
 
-On the published site, each browser page show, including Back or Forward, sends a
-`page_view`. Each deliberate Play or Replay that starts a full message in
-either view sends `playback_start`, including muted playback. Changing views,
-loading a share link, previewing a character and tapping the key do not
-trigger a playback count.
+The app translates and plays your message in your browser.
+**Anyone with a shared link can read the message.** The part after `#`
+contains the message and playback settings.
 
-The request to KM Analytics contains only `project` (`dots_and_dashes`), `page`
-(`app`) and one fixed event name. No message, Morse code, URL, secret, ID,
-referrer or credentials are included. Cloudflare receives ordinary network
-information. The app stores no tracking data. Delivery is best effort without
-retries. Local copies send nothing.
+On the published site, the app counts two events.
+
+- `page_view` when the page appears, including on Back or Forward.
+- `playback_start` when you start or replay a message in either view, even
+  when muted. Resuming, previewing a character, tapping **Press**, opening a
+  shared link and changing views do not count as playback starts.
+
+Each report to KM Analytics contains only `project` (`dots_and_dashes`),
+`page` (`app`) and the event name. The app sends no message content, Morse
+code, links, referrer, cookies, credentials or visitor identifiers with these
+reports. It stores no tracking data and does not retry failed reports.
+Local copies send no analytics.
+
+[GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection)
+logs visitor IP addresses for security. [Cloudflare](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip)
+processes network information, including IP addresses, when it receives
+analytics requests.
 
 ## Morse standard
 

@@ -923,6 +923,26 @@ test('CSP permits only the project endpoint for connections and suppresses refer
   assert.match(html, /name="referrer" content="no-referrer"/);
 });
 
+test('Info links directly to the README disclosure without a referrer or click tracking', () => {
+  const link = html.match(/<a id="info"[^>]*>[\s\S]*?<\/a>/)[0];
+  assert.match(read('README.md'), /^## Privacy & Analytics$/m);
+  assert.match(link, /href="https:\/\/github\.com\/KurtMeehanPro\/dots-and-dashes\/blob\/main\/README\.md#privacy--analytics"/);
+  assert.match(link, /target="_blank"/);
+  assert.match(link, /rel="noopener noreferrer"/);
+  assert.match(link, /referrerpolicy="no-referrer"/);
+  assert.doesNotMatch(link, /\s(?:ping|onclick)=/);
+  for (const name of ['aria-label', 'title']) assert.ok(link.includes(name + '="Privacy &amp; analytics"'));
+  assert.match(link, /<svg [^>]*aria-hidden="true"/);
+  assert.equal(link.replace(/<[^>]+>/g, '').trim(), '');
+
+  const p = measured({hash: '#dd1.20.SOS'});
+  p.show();
+  p.ids.info.fire('click', {isTrusted: true});
+  assert.equal(p.ids.info.onclick, undefined);
+  assert.equal(p.ids.message.value, 'SOS');
+  p.check('page_view');
+});
+
 test('counts only the deployed app paths and real page shows, including history', () => {
   for (const path of ['/dots-and-dashes/', '/dots-and-dashes/index.html']) {
     const p = measured({pathname:path});
