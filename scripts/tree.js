@@ -27,13 +27,16 @@ function figures(points){
   }
   return {points,width:960,height:445};
 }
-function signs(points){
+// Give each leaf its own column. Forks share the outer rail of their
+// subtree, so each inner branch can turn once without crossing its siblings.
+function circuit(points,overview){
+  const margin=overview?38:56,step=overview?62:96;
   let leaf=0;
   function allocate(c){
     const p=points.get(c);
     if(!p) return;
     const left=allocate(c+'.'),right=allocate(c+'-');
-    if(!left&&!right) p.lo=p.hi=56+96*leaf++;
+    if(!left&&!right) p.lo=p.hi=margin+step*leaf++;
     else{
       p.lo=(left||right).lo;
       p.hi=(right||left).hi;
@@ -41,13 +44,21 @@ function signs(points){
     return p;
   }
   allocate('');
-  const width=112+96*(leaf-1);
+  const width=2*margin+step*(leaf-1);
+  // In All, the first turn leaves Press horizontally. The next four
+  // 80-unit steps clear the focus rings even at 85% vertical pitch.
+  const rows=[520,468,388,308,228,148,34];
   for(const p of points.values()){
     const n=p.code.length;
     p.x=!n?width/2:p.code[0]==='.'?p.lo:p.hi;
-    p.y=n<6?600-70*n:70+(8-n)*(p.code==='.'.repeat(n)?60:0);
+    if(overview){
+      // Keep two unlabeled junctions between 5 and ERR on the same rail.
+      p.y=p.code==='......'?100:p.code==='.......'?82:rows[Math.min(n,6)];
+    }else{
+      p.y=n<6?600-70*n:70+(8-n)*(p.code==='.'.repeat(n)?60:0);
+    }
   }
-  return {points,width,height:650};
+  return {points,width,height:overview?rows[0]+48:650};
 }
 function build(root,i){
   function pack(node){
@@ -55,10 +66,10 @@ function build(root,i){
     const l=pack(node.dot),r=pack(node.dash);
     const labels=node.labels.filter(e=>!i||group(e)===i);
     if(!labels.length&&!l.length&&!r.length) return [];
-    if(i<2){
-      let d=i&&(!l.length||!r.length)?18:24;
+    if(i===1){
+      let d=!l.length||!r.length?18:24;
       for(const a of l) for(const b of r){
-        if(a.code.length===b.code.length) d=Math.max(d,(a.x-b.x+(i?62:54))/2);
+        if(a.code.length===b.code.length) d=Math.max(d,(a.x-b.x+62)/2);
       }
       for(const p of l) p.x-=d;
       for(const p of r) p.x+=d;
@@ -67,16 +78,7 @@ function build(root,i){
   }
   const band=pack(root),points=new Map(band.map(p=>[p.code,p]));
   if(i===2) return figures(points);
-  if(i===3) return signs(points);
-  if(!i){
-    for(const p of band){
-      const n=p.code.length;
-      p.x+=785;
-      p.y=n<6?592-69*n:104;
-      if((n===6||n===7)&&p.code==='.'.repeat(n)) p.y=247+(104-247)*(n-5)/3;
-    }
-    return {points,width:1440,height:640};
-  }
+  if(i===0||i===3) return circuit(points,i===0);
   // Widen forks before straightening the single-child U–F–É and R–L runs.
   const offset=42-Math.min(...band.map(p=>p.x));
   for(const p of band) p.x=(p.x+offset)*1.36;
@@ -97,16 +99,28 @@ function build(root,i){
 
 // Precompute the location on each connector as a fraction of path length.
 // During motion the signal slides along its own line, including around bends.
-function anchors({points},compact){
+function anchors({points},overview){
   for(const [c,p] of points){
     if(!c) continue;
     const parent=points.get(c.slice(0,-1));
     const h=Math.abs(p.x-parent.x),v=parent.y-p.y;
-    p.bend=compact&&h&&v?1:0;
+    p.bend=h&&v?1:0;
+    // Keep a visible length of rail on both sides of a signal. A dash needs
+    // more clearance along a horizontal rail than across a vertical one.
+    const dot=c.endsWith('.');
+    p.r=dot?10:15;
+    if(overview){
+      if(c.startsWith('......')){
+        // Space the final three dots evenly, 40 units clear of either badge.
+        p.f=parent.labels.length?5/6:p.labels.length?1/6:.5;
+        p.r=6.25;
+        continue;
+      }
+      p.r=dot?8:h?11:6;
+    }
     const start=!parent.code?50:parent.labels.length?22:0;
     const end=p.labels.length?21:0;
-    if(!compact) p.f=.5;
-    else if(h-start>=34) p.f=(h+start)/(2*(h+v));
+    if(h-start>=34) p.f=(h+start)/(2*(h+v));
     else p.f=(h+(v+(h?0:start)-end)/2)/(h+v);
   }
 }
@@ -145,7 +159,7 @@ function mount(container,{onSelect,pressKey:key}={}){
   stage.prepend(key);
   port.append(stage);
   const layouts=filters.map((_,i)=>build(globalThis.Morse.root,i)),all=layouts[0].points;
-  layouts.forEach((layout,i)=>{anchors(layout,i!==0);layout.bounds=bounds(layout);});
+  layouts.forEach((layout,i)=>{anchors(layout,i===0);layout.bounds=bounds(layout);});
   const svg=stage.querySelector('svg'),lines=svg.querySelector('.lines'),nodes=svg.querySelector('.nodes');
   const ink='#153547',teal='#006e64',red='#bc3f2b',gold='#ffc756',blue='#254ad2';
   const caps=[1760,1370,1050,1536];
@@ -174,7 +188,7 @@ function mount(container,{onSelect,pressKey:key}={}){
     if(!c) continue;
     p.edge=el(lines,'g',{'data-path':c});
     p.line=el(p.edge,'path',{fill:'none','stroke-linejoin':'round','stroke-linecap':'round'});
-    p.pad=el(p.edge,'circle',{class:'backing',r:c.endsWith('.')?10:15});
+    p.pad=el(p.edge,'circle',{class:'backing'});
     p.mark=c.endsWith('.')?el(p.edge,'circle',{r:4.6}):el(p.edge,'rect',{width:16,height:4.8,rx:2});
     const g=p.g=el(nodes,'g',{class:'node','data-code':c});
     p.title=el(g,'title',{});
@@ -214,7 +228,7 @@ function mount(container,{onSelect,pressKey:key}={}){
     }
   }
   // An elbow is part of an existing segment and never creates a signal.
-  function place(p,x,y,u,v,f,bend=0,scale=1){
+  function place(p,x,y,u,v,f,bend,r,scale=1){
     if(fold){
       const upper=p.code[0]==='.',dir=upper?-1:1;
       const dx=fold.x-(upper?fold.dot:fold.dash);
@@ -249,6 +263,10 @@ function mount(container,{onSelect,pressKey:key}={}){
     const z=head?at/run:(at-run)/(tail||1);
     const cx=head?u+(a-u)*z:a+(x-a)*z,cy=head?v:v+(y-v)*z;
     attrs(p.pad,{cx,cy});
+    if(p.ar!==r){
+      p.pad.setAttribute('r',r);
+      p.ar=r;
+    }
     attrs(p.mark,p.code.endsWith('.')?{cx,cy}:{x:cx-8,y:cy-2.4});
   }
   const shell=container.closest('main')||container;
@@ -305,7 +323,7 @@ function mount(container,{onSelect,pressKey:key}={}){
     for(const [c,q] of points){
       if(!c) continue;
       const parent=points.get(c.slice(0,-1));
-      place(all.get(c),q.x,q.y,parent.x,parent.y,q.f,q.bend);
+      place(all.get(c),q.x,q.y,parent.x,parent.y,q.f,q.bend,q.r);
     }
   }
   function finish(i){
@@ -404,7 +422,7 @@ function mount(container,{onSelect,pressKey:key}={}){
       const parent=all.get(c.slice(0,-1)),hit=q&&q.labels.length;
       // Leave the rotating figure arms clear of the badge during travel.
       const f=mix(p.f,q?.f??p.f)-(i===2&&hit ? .07*mid : 0);
-      if(!held) movingPoint(p,parent,f,t*(q?.bend||0),1-.20*mid);
+      if(!held) movingPoint(p,parent,f,mix(p.bend,q?.bend??p.bend),mix(p.r,q?.r??p.r),1-.20*mid);
       paint(p,!ghost&&q?q.labels:p.labels);
       p.g.classList.toggle('halo',!!hit&&glow>.001);
       p.g.style.opacity=hit?1:ghost;
@@ -412,11 +430,11 @@ function mount(container,{onSelect,pressKey:key}={}){
     }
   }
   let source=null,viewport;
-  function movingPoint(p,parent,f,bend,size){
+  function movingPoint(p,parent,f,bend,r,size){
     p.af=f;
     p.ab=bend;
     p.size=size;
-    place(p,p.ax,p.ay,parent.ax,parent.ay,f,bend,size);
+    place(p,p.ax,p.ay,parent.ax,parent.ay,f,bend,r,size);
   }
   function movingFrame(from,to,cap,mix,overview){
     const origin=all.get('');
@@ -433,7 +451,7 @@ function mount(container,{onSelect,pressKey:key}={}){
     for(const [c,p] of all){
       if(!c){points.set(c,{x:p.ax,y:p.ay});continue;}
       if(!Number(p.edge.style.opacity)) continue;
-      points.set(c,{x:p.ax,y:p.ay,labels:p.shown,f:p.af,bend:p.ab,size:p.size,
+      points.set(c,{x:p.ax,y:p.ay,labels:p.shown,f:p.af,bend:p.ab,r:p.ar,size:p.size,
         opacity:Number(p.g.style.opacity),edgeOpacity:Number(p.edge.style.opacity)});
     }
     return {...viewport,points};
@@ -479,9 +497,10 @@ function mount(container,{onSelect,pressKey:key}={}){
       }
       const f=a&&b?mix(a.f,b.f):(a||b).f;
       const bend=a&&b?mix(a.bend,b.bend):(a||b).bend;
+      const r=a&&b?mix(a.r,b.r):(a||b).r;
       const scale=mix(a?.size??1,1)*(1-.4*mid);
       // Center the signal while its arm turns, then restore its original offset.
-      movingPoint(p,parent,f+(.5-f)*mid,bend,scale);
+      movingPoint(p,parent,f+(.5-f)*mid,bend,r,scale);
       const enter=b?.labels.length&&(!a?.labels.length||u>=.5);
       // K/INV and X/× share codes. Change the glyph at zero opacity.
       const same=b&&a?.labels===b.labels;

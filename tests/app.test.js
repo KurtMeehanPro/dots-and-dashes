@@ -420,6 +420,7 @@ function installSvg(w, ids) {
   const svg = element(), lines = element(), nodes = element();
   svg.querySelector = selector => ({'.lines': lines, '.nodes': nodes})[selector];
   ids.tree.nodes = nodes.children;
+  ids.tree.lines = lines.children;
   ids.tree.svg = svg;
   svg.removeAttribute = name => { delete svg[name]; };
   ids.tree.ownerDocument = doc;
@@ -438,6 +439,60 @@ function installSvg(w, ids) {
   });
   w.matchMedia = () => ({matches: true, addEventListener() {}});
   w.ResizeObserver = class { observe() {} };
+}
+
+for (const [fit, width, height] of [['desktop', 1440, 568], ['portrait', 308, 435], ['landscape', 556, 210]]) {
+  test('All uses one orthogonal path and one distinct signal per Morse prefix in ' + fit, () => {
+    const {w, ids: {tree}} = page('', 'file:', '', true, w => {
+      const port = w.document.getElementById('tree');
+      port.clientWidth = width;
+      port.clientHeight = height;
+      w.getComputedStyle = () => ({getPropertyValue: () => fit === 'desktop' ? '' : fit});
+    });
+    const prefixes = new Set();
+    for (const {code} of w.Morse.entries) {
+      for (let n = 1; n <= code.length; n++) prefixes.add(code.slice(0, n));
+    }
+    const nodes = new Map(tree.nodes.map(g => [g['data-code'], g]));
+    const edges = new Map(tree.lines.map(g => [g['data-path'], g.children]));
+    assert.deepEqual(new Set(nodes.keys()), prefixes);
+    assert.deepEqual(new Set(edges.keys()), prefixes);
+    assert.equal(tree.lines.length, prefixes.size);
+
+    const marks = [];
+    const point = code => nodes.get(code).transform.slice(7, -1).split(' ').slice(-2).map(Number);
+    for (const [code, [path, pad, mark]] of edges) {
+      const labeled = w.Morse.lookup(code).labels.length > 0;
+      assert.equal(nodes.get(code).role, labeled ? 'button' : 'group', code);
+      assert.equal(nodes.get(code).tabindex, labeled ? '0' : '-1', code);
+      const coords = path.d.slice(1).split(/ H| L| /).map(Number);
+      const [x, y] = coords, [u, v] = point(code);
+      if (code.length > 1) assert.deepEqual([x, y], point(code.slice(0, -1)), code);
+      assert.deepEqual(coords.slice(-2), [u, v], code);
+      assert.equal(coords.length === 5 ? coords[2] : x, u, code);
+      const cx = Number(pad.cx), cy = Number(pad.cy), r = Number(pad.r);
+      assert.ok(cy === y || cx === u, code);
+      assert.ok(cx >= Math.min(x, u) && cx <= Math.max(x, u), code);
+      assert.ok(cy >= Math.min(y, v) && cy <= Math.max(y, v), code);
+      const dot = code.endsWith('.');
+      assert.equal(mark.r !== undefined, dot, code);
+      const mx = dot ? Number(mark.cx) : Number(mark.x) + Number(mark.width) / 2;
+      const my = dot ? Number(mark.cy) : Number(mark.y) + Number(mark.height) / 2;
+      assert.ok(Math.hypot(cx - mx, cy - my) < 1e-6, code);
+      for (const other of marks) {
+        assert.ok(Math.hypot(cx - other.cx, cy - other.cy) > r + other.r, code);
+      }
+      marks.push({cx, cy, r});
+    }
+    // The two unlabelled prefixes on 5 → ERR still contribute dots.
+    for (const code of ['......', '.......', '........', '...-.-']) {
+      assert.equal(point(code)[0], point(code.slice(0, -1))[0], code);
+    }
+    if (fit === 'desktop') {
+      assert.ok(point('........')[1] <= 40);
+      assert.ok(point('...-.')[1] - point('...-.-')[1] <= 120);
+    }
+  });
 }
 
 test('desktop scrollbar reservation uses the viewport including the scrollbar', () => {
@@ -476,7 +531,7 @@ test('desktop morphs interpolate compact endpoints without chasing rounded layou
   });
   const {tree} = p.ids;
   const sizes = {
-    all: [1534, 1534 * 640 / 1440], letters: [1304, 1304 * 429 / 1073.68],
+    all: [1534, 1534 * 568 / 1440], letters: [1304, 1304 * 429 / 1073.68],
     figures: [984, 984 * 445 / 960], signs: [1470, 1470 * 650 / 1456]
   };
   const size = () => [parseFloat(tree.stage.style.width), parseFloat(tree.stage.style.height)];
