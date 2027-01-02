@@ -1099,6 +1099,40 @@ function desktopPage() {
   return p;
 }
 
+test('desktop places the single Sparks shortcut first and restores its mobile order', () => {
+  const p = desktopPage(), {ids, w} = p;
+  const send = ids.send;
+  const moves = [];
+  ids.actions.prepend = el => moves.push(['first', el]);
+  ids.share.after = el => moves.push(['after share', el]);
+  ids.actions.contains = el => el === send;
+  send.focus();
+  p.resize(390, false); p.resize(844, false); p.resize(741); p.resize(1440);
+  assert.equal(w.document.activeElement, send);
+  assert.deepEqual(moves, [['after share', send], ['first', send]]);
+  p.click('send');
+  assert.ok(send.hidden && !ids.bunker.hidden);
+  p.click('back');
+  assert.ok(!send.hidden && ids.bunker.hidden);
+  assert.deepEqual(moves.slice(2), [['after share', send], ['first', send]]);
+  assert.equal(ids.message.value, 'TE');
+  p.play(); assert.ok(send.disabled);
+  p.click('stop'); assert.ok(!send.disabled);
+  p.click('clear'); assert.ok(send.disabled);
+  p.check('playback_start');
+});
+
+test('Sparks uses one decorative bolt and keeps its name and mobile text', () => {
+  const button = html.match(/<button id="send"[^>]*>[\s\S]*?<\/button>/g);
+  assert.equal(button.length, 1);
+  assert.match(button[0], /aria-label="Send it, Sparks!"/);
+  assert.match(button[0], /<svg [^>]*aria-hidden="true"[^>]*focusable="false"/);
+  assert.match(button[0], /stroke="currentColor"/);
+  assert.match(button[0], /<span>Send it, Sparks!<\/span>/);
+  assert.doesNotMatch(button[0], /<img/);
+  assert.match(html, /<title>Dots and Dashes<\/title>/);
+});
+
 test('desktop places actions before categories and the full editor before the tree', () => {
   const p = desktopPage(), {ids} = p;
   p.resize(390, false);
