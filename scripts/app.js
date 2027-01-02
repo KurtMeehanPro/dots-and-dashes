@@ -2,7 +2,6 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const message = $('message'), speed = $('speed'), key = $('key'), caption = $('caption');
-  const topPlay = $('top-play');
   let toolbar = false, playbackScroll = null;
   const tell = text => { $('status').textContent = text; };
   // Only the player follows the speed selector. Recognition stays at 1×.
@@ -53,11 +52,6 @@
     play.disabled = !ready || incomplete || (busy && !settling && !(sending && toolbar));
     play.setAttribute('aria-label', label);
     play.title = $('play-label').textContent = label;
-    if (topPlay) {
-      topPlay.disabled = !$('bunker').hidden || (!sending && play.disabled);
-      topPlay.textContent = action === 'Pause' ? '⏸' : '▶';
-      topPlay.setAttribute('aria-label', action);
-    }
     $('stop').disabled = !busy && !incomplete;
     $('copy').disabled = $('share').disabled = $('send').disabled = !ready || busy || incomplete;
     $('spacebar').disabled = !canCompose() || !valid || message.value.length >= MorseShare.MAX_TEXT;
@@ -67,6 +61,7 @@
       if (toolbar && window.scrollY === playbackScroll) $('studio').scrollIntoView({ block: 'start' });
       playbackScroll = null;
     }
+    if (!sending) delete $('studio').dataset.short;
     $('transport').classList.toggle('playing', sending);
     $('clear').disabled = !message.value && !busy && !incomplete &&
       !$('path').textContent && category === 'all';
@@ -300,6 +295,7 @@
     if (started && event?.isTrusted && !event.defaultPrevented && event.currentTarget === button) {
       countPlayback();
     }
+    fitPlayback();
     $($('bunker').hidden ? 'studio' : 'scene').scrollIntoView({ block: 'start' });
     if (toolbar && host === document.body) {
       // Reveal the lower branch without scrolling past the original tree position.
@@ -319,7 +315,6 @@
     controls();
   }
   $('play').onclick = event => togglePlayback($('play'), event);
-  if (topPlay) topPlay.onclick = event => togglePlayback(topPlay, event);
   $('stop').onclick = () => { stop(); tell('Stopped.'); };
   // Reserve the wrapped height on edits and host resizes, never mid-morph.
   // Read both native textarea heights in one layout pass before painting.
@@ -332,6 +327,19 @@
     fields.forEach((field, i) => field.style.setProperty('--field-height', heights[i] + 'px'));
   }
 
+  // Preserve all four filters whenever the header and tree fit together.
+  // Drop disabled filters first. At high zoom, keep every enabled action.
+  function fitPlayback() {
+    const studio = $('studio');
+    delete studio.dataset.short;
+    if (sending && studio.dataset.layout === 'mobile') {
+      const room = window.innerHeight - $('tree').clientHeight;
+      const header = $('filter').parentElement;
+      if (header.offsetHeight >= room) studio.dataset.short = 'filters';
+      if (header.offsetHeight >= room) studio.dataset.short = 'controls';
+    }
+  }
+
   // Measure the outer host, never the animated width of a category.
   // WebKit can scale container-query thresholds differently at page zoom.
   const host = $('studio').closest('main').parentElement;
@@ -339,30 +347,33 @@
   function sizeToolbar() {
     if (!toolbar) return;
     const width = host.clientWidth;
-    if (width !== fieldWidth) {
-      fieldWidth = width;
-      sizeFields();
-    }
+    const desktop = document.body.classList.contains('tree-desktop');
     // The desktop page still fits one row with a classic scrollbar.
     // Keep the existing wrap point for independently sized embeds.
     const oneRow = host === document.body || width >= 726;
-    const layout = width >= 1040 ? 'wide' : width >= 900 ? 'medium' :
+    const layout = !desktop ? 'mobile' : width >= 1040 ? 'wide' : width >= 900 ? 'medium' :
       oneRow ? 'compact' : width >= 520 ? 'stacked' : 'small';
-    if ($('studio').dataset.layout !== layout) $('studio').dataset.layout = layout;
+    const changed = $('studio').dataset.layout !== layout;
+    if (changed) $('studio').dataset.layout = layout;
+    if (changed || width !== fieldWidth) {
+      fieldWidth = width;
+      sizeFields();
+    }
+    if (sending) fitPlayback();
   }
   if (host !== document.body) {
     new ResizeObserver(() => requestAnimationFrame(sizeToolbar)).observe(host);
   }
 
-  // One set of controls, moved only on a layout or view change. The tree
-  // already decides the desktop breakpoint, including classic scrollbars.
+  // Keep the same controls in the editor across resizes. Only Sparks
+  // needs them moved to its own transport.
   function placeControls() {
-    const desktop = $('bunker').hidden && document.body.classList.contains('tree-desktop');
-    if (desktop === toolbar) return;
+    const editing = $('bunker').hidden;
+    if (editing === toolbar) return;
     const focus = document.activeElement;
     const actions = $('actions'), editor = $('editor');
-    toolbar = desktop;
-    if (desktop) {
+    toolbar = editing;
+    if (editing) {
       $('filter').before(actions);
       actions.prepend($('send'));
       actions.append($('copy'), $('clear'));
@@ -378,11 +389,9 @@
       $('studio').after(editor);
     }
     controls();
-    if (focus === topPlay && desktop) $('play').focus({preventScroll: true});
-    else if (focus === $('play') && !desktop && sending) topPlay.focus({preventScroll: true});
-    else if (focus && (actions.contains(focus) || editor.contains(focus))) focus.focus({preventScroll: true});
+    if (focus && (actions.contains(focus) || editor.contains(focus))) focus.focus({preventScroll: true});
   }
-  window.addEventListener('resize', () => { placeControls(); sizeToolbar(); });
+  window.addEventListener('resize', sizeToolbar);
   function view(bunker) {
     stop();
     invalidateCopy();
