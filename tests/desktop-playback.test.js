@@ -102,3 +102,37 @@ test('desktop actions and categories form one evenly spaced row aligned with bot
       assert.ok(result.gaps.every(gap => gap > 0 && Math.abs(gap - result.gaps[0]) < 0.1));
     }
   });
+
+test('desktop Sparks fills yellow only while the message can be sent',
+  {skip: process.platform !== 'darwin'}, () => {
+    function boltStates() {
+      Object.defineProperty(document, 'hidden', {value: false});
+      const byId = id => document.getElementById(id);
+      const button = byId('send'), path = button.querySelector('path');
+      const states = [];
+      function sample() {
+        states.push([button.disabled, getComputedStyle(path).fill]);
+      }
+      function edit(text) {
+        byId('message').value = text;
+        byId('message').dispatchEvent(new Event('input'));
+        sample();
+      }
+      sample();
+      edit('SOS');
+      edit('X<>');
+      edit('E');
+      byId('mute').click();
+      byId('play').click();
+      sample();
+      byId('stop').click();
+      sample();
+      byId('clear').click();
+      sample();
+      return JSON.stringify(states);
+    }
+    const hollow = [true, 'none'], yellow = [false, 'rgb(255, 212, 59)'];
+    for (const states of runProbe(boltStates, [741, 1440])) {
+      assert.deepEqual(states, [hollow, yellow, hollow, yellow, hollow, yellow, hollow]);
+    }
+  });
